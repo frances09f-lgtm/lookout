@@ -18,15 +18,22 @@ class SourceReviewScreen extends StatefulWidget {
     required this.discovery,
     this.fixedTarget,
     this.fixedCondition,
+    this.initialCountry,
+    this.initialCurrency,
   });
+
+  /// Saved choices for a watch being re-reviewed. Null means a new task: the
+  /// screen starts on India and INR, both still editable.
+  final String? initialCountry;
+  final String? initialCurrency;
   @override
   State<SourceReviewScreen> createState() => _SourceReviewScreenState();
 }
 
 class _SourceReviewScreenState extends State<SourceReviewScreen> {
   late final TextEditingController _task;
-  String? _country;
-  String? _currency;
+  late String? _country;
+  late String? _currency;
   DiscoveryResult? _result;
   List<String> _questions = const [];
   SourceCandidate? _selected;
@@ -41,6 +48,8 @@ class _SourceReviewScreenState extends State<SourceReviewScreen> {
     super.initState();
     _task = TextEditingController(text: widget.task);
     _task.addListener(_invalidate);
+    _country = widget.initialCountry ?? 'IN';
+    _currency = widget.initialCurrency ?? 'INR';
   }
 
   void _invalidate() {

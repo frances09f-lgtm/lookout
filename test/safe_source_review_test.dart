@@ -128,19 +128,26 @@ void main() {
     expect(result.candidates.length, 1);
     expect(result.reviewOnly, isEmpty);
   });
-  test(
-    'descriptive retailer title remains identity-unverified, not relaxed',
-    () {
+  test('descriptive retailer title keeps the model; a variant word still breaks identity', () {
+    // Same model with descriptors: identity is proven (model phrase present,
+    // no variant word), so the review shows the real blockers instead.
       final page = fixture(
         name: 'Sony WH-1000XM5 Wireless The Best Active Noise Cancelling Headphones Black',
       );
       expect(SourceCandidateValidator.validate(spec, page), isNull);
+    final lead = SourceCandidateValidator.reviewOnly(spec, page)!;
       expect(
-        SourceCandidateValidator.reviewOnly(spec, page)!.blockers.first,
-        contains('Exact product identity'),
+      lead.blockers.any((s) => s.contains('Exact product identity')),
+      false,
       );
-    },
+    expect(lead.blockers.any((s) => s.contains('4 offers')), true);
+    // A variant the task did not name is a different product.
+    final variant = fixture(name: 'Sony WH-1000XM5 Ultra Wireless Headphones');
+    expect(
+      SourceCandidateValidator.reviewOnly(spec, variant)!.blockers.first,
+      contains('Exact product identity'),
   );
+  });
   test('wrong model, iPhone variant, colour, reviewed identity and unsafe pages excluded', () {
     expect(
       SourceCandidateValidator.reviewOnly(

@@ -11,6 +11,16 @@ import '../domain/ticket_task.dart';
 
 /// Foreground discovery only. No automatic subscription, page substitution,
 /// broad search scraping, or model/API credentials embedded in the app.
+/// Clock for source checks. Production reads the device clock; tests pin it to
+/// the day their recorded pages were taken, so a fixed fixture is not judged
+/// stale by a calendar that moved on.
+DateTime Function() discoveryClock = DateTime.now;
+
+/// Largest public HTML page read for a source check. Retailer pages are often
+/// 2.5-3 MB of markup (Shopify stores measured 2026-11-06); the old 2 MB cap
+/// dropped them silently as unreadable.
+const int kMaxSourcePageBytes = 8000000;
+
 class DiscoverySpec {
   /// Exact subject/product, not a phone-specific model.
   final String model;
@@ -289,6 +299,7 @@ class DiscoveryTaskParser {
 
   static String _normal(String value) =>
       value.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
   /// Identity for a freshly fetched merchant page read as visible text.
   /// Real retailer titles always carry descriptors ("Wireless
   /// Noise-Canceling Headphones (Black) | Vijay Sales"), so the exact
@@ -307,11 +318,39 @@ class DiscoveryTaskParser {
     final modelTokens = cModel.split(' ').where((t) => t.isNotEmpty).toSet();
     final nameTokens = cName.split(' ').where((t) => t.isNotEmpty).toSet();
     const markers = [
-      'ultra', 'plus', 'pro', 'max', 'fe', 'edge', 'mini',
-      'case', 'cover', 'charger', 'cable', 'protector',
-      'refurbished', 'renewed', 'used', 'vs', 'replacement', 'spare',
-      'earpads', 'sleeve', 'pouch', 'strap', 'adapter', 'skin', 'decal',
-      'wrap', 'holder', 'mount', 'tempered',
+      'ultra',
+      'plus',
+      'pro',
+      'max',
+      'fe',
+      'edge',
+      'mini',
+      'case',
+      'cover',
+      'charger',
+      'cable',
+      'protector',
+      'refurbished',
+      'renewed',
+      'used',
+      'vs',
+      'replacement',
+      'spare',
+      'earpads',
+      'sleeve',
+      'pouch',
+      'strap',
+      'adapter',
+      'skin',
+      'decal',
+      'wrap',
+      'holder',
+      'mount',
+      'tempered',
+      'anc',
+      'lite',
+      'neo',
+      'se',
     ];
     for (final m in markers) {
       if (!modelTokens.contains(m) && nameTokens.contains(m)) return false;
@@ -348,17 +387,31 @@ class DiscoveryTaskParser {
       // (Ultra/FE/Plus/Edge/Pro/Max/Mini) or an accessory/used listing the
       // task did not ask for is a different product. Bare subset matching
       // without these guards is unsafe (S25 vs S25 Ultra).
-      final modelTokens = canonical(
-        spec.model,
-      ).split(' ').where((t) => t.isNotEmpty).toSet();
-      final nameTokens = canonical(
-        name,
-      ).split(' ').where((t) => t.isNotEmpty).toSet();
+      final modelTokens = canonical(spec.model)
+          .split(' ')
+          .where((t) => t.isNotEmpty)
+          .toSet();
+      final nameTokens = canonical(name)
+          .split(' ')
+          .where((t) => t.isNotEmpty)
+          .toSet();
       if (!nameTokens.containsAll(modelTokens)) return false;
       const markers = [
-        'ultra', 'plus', 'pro', 'max', 'fe', 'edge', 'mini',
-        'case', 'cover', 'charger', 'cable', 'protector',
-        'refurbished', 'renewed', 'used',
+        'ultra',
+        'plus',
+        'pro',
+        'max',
+        'fe',
+        'edge',
+        'mini',
+        'case',
+        'cover',
+        'charger',
+        'cable',
+        'protector',
+        'refurbished',
+        'renewed',
+        'used',
       ];
       for (final m in markers) {
         if (!modelTokens.contains(m) && nameTokens.contains(m)) return false;
@@ -370,8 +423,10 @@ class DiscoveryTaskParser {
       );
       if (family.isNotEmpty &&
           !spec.model.contains('+') &&
-          RegExp('\\b${RegExp.escape(family)}\\+', caseSensitive: false)
-              .hasMatch(name)) {
+          RegExp(
+            '\\b${RegExp.escape(family)}\\+',
+            caseSensitive: false,
+          ).hasMatch(name)) {
         return false;
       }
       // The pinned storage size must be shown by the page name itself; a
@@ -542,7 +597,7 @@ class SourceCandidateValidator {
     }
     if (page.status != 200 ||
         !publicHttps(page.finalUrl) ||
-        page.body.length > 2000000) {
+        page.body.length > kMaxSourcePageBytes) {
       return null;
     }
     final doc = html.parse(page.body);
@@ -595,7 +650,7 @@ class SourceCandidateValidator {
         price: present ? 1 : 0,
         currency: '',
         country: '',
-        checkedAt: now ?? DateTime.now(),
+        checkedAt: now ?? discoveryClock(),
       );
     }
     final products = <Map>[];
@@ -629,7 +684,11 @@ class SourceCandidateValidator {
     if (products.length != 1) return null;
     final p = products.single;
     final name = p['name']?.toString() ?? '';
-    if (!DiscoveryTaskParser.identityMatches(name, spec)) return null;
+    if (!DiscoveryTaskParser.identityMatches(name, spec) &&
+        !(spec.storageGb == 0 &&
+            DiscoveryTaskParser.visibleIdentityMatches(name, spec))) {
+      return null;
+    }
     if (spec.colour != null &&
         !RegExp(
           '\\b${RegExp.escape(spec.colour!)}\\b',
@@ -693,8 +752,9 @@ class SourceCandidateValidator {
       return null;
     }
     final pageDomain = registrableDomain(page.finalUrl.host);
-    final sellerDomain =
-        sellerHost == null ? null : registrableDomain(sellerHost);
+    final sellerDomain = sellerHost == null
+        ? null
+        : registrableDomain(sellerHost);
     if (productUrl != null &&
         productUrl.hasScheme &&
         sellerDomain != null &&
@@ -716,7 +776,7 @@ class SourceCandidateValidator {
       price: price,
       currency: spec.currency,
       country: spec.country,
-      checkedAt: now ?? DateTime.now(),
+      checkedAt: now ?? discoveryClock(),
       trackedSellerHost: sellerHost,
     );
   }
@@ -759,9 +819,8 @@ class SourceCandidateValidator {
       final attrs = el.attributes;
       if (attrs.containsKey('disabled') ||
           attrs['aria-disabled'] == 'true' ||
-          RegExp(r'\b(d-none|disabled|hidden)\b').hasMatch(
-            attrs['class'] ?? '',
-          )) {
+          RegExp(r'\b(d-none|disabled|hidden)\b')
+              .hasMatch(attrs['class'] ?? '')) {
         continue;
       }
       final href = attrs['href'];
@@ -808,7 +867,8 @@ class SourceCandidateValidator {
               caseSensitive: false,
             ).hasMatch(low) ||
             (namedOnPage && deliveryPin));
-    final regionOk = _onCountryTld(page.finalUrl.host, spec.country) ||
+    final regionOk =
+        _onCountryTld(page.finalUrl.host, spec.country) ||
         (_countryExclusiveCurrencies[spec.currency] == spec.country &&
             hasOwnCheckout &&
             countrySignalled);
@@ -878,6 +938,7 @@ class SourceCandidateValidator {
       final v = double.tryParse(raw.replaceAll(',', ''));
       return v != null && v.isFinite && v > 0 ? v : null;
     }
+
     // Only elements that mark themselves as prices; strike/MRP/EMI/savings/
     // accessory/warranty/bundle contexts are excluded, as is any element whose
     // own text frames the amount as a non-current price.
@@ -913,7 +974,8 @@ class SourceCandidateValidator {
     final best = ranked.first;
     // One clean price alone is strong; several distinct amounts need a clear
     // modal winner so variant/accessory prices cannot impersonate the offer.
-    if (ranked.length > 1 && (best.value < 3 || best.value < ranked[1].value * 2)) {
+    if (ranked.length > 1 &&
+        (best.value < 3 || best.value < ranked[1].value * 2)) {
       return null;
     }
     return SourceCandidate(
@@ -922,7 +984,7 @@ class SourceCandidateValidator {
       price: best.key,
       currency: spec.currency,
       country: spec.country,
-      checkedAt: now ?? DateTime.now(),
+      checkedAt: now ?? discoveryClock(),
       visibleOffer: true,
     );
   }
@@ -997,12 +1059,14 @@ class SourceCandidateValidator {
     ProductPage page, {
     DateTime? now,
   }) {
-    if (spec.kind != 'productPrice' || spec.storageGb != 0 || spec.colour != null) {
+    if (spec.kind != 'productPrice' ||
+        spec.storageGb != 0 ||
+        spec.colour != null) {
       return null;
     }
     if (page.status != 200 ||
         !publicHttps(page.finalUrl) ||
-        page.body.length > 2000000) {
+        page.body.length > kMaxSourcePageBytes) {
       return null;
     }
     final doc = html.parse(page.body);
@@ -1058,7 +1122,7 @@ class SourceCandidateValidator {
       price: price,
       currency: spec.currency,
       country: spec.country,
-      checkedAt: now ?? DateTime.now(),
+      checkedAt: now ?? discoveryClock(),
       marketQuote: true,
     );
   }
@@ -1082,7 +1146,7 @@ class SourceCandidateValidator {
         spec.isText ||
         page.status != 200 ||
         !publicHttps(page.finalUrl) ||
-        page.body.length > 2000000 ||
+        page.body.length > kMaxSourcePageBytes ||
         validate(spec, page) != null ||
         validateQuote(spec, page) != null) {
       return null;
@@ -1107,7 +1171,7 @@ class SourceCandidateValidator {
     final guided = _guidedQuoteValue(
       text,
       spec,
-      now ?? DateTime.now(),
+      now ?? discoveryClock(),
       headline: h1.isNotEmpty ? h1 : title,
     );
     if (guided == null) return null;
@@ -1118,7 +1182,7 @@ class SourceCandidateValidator {
       price: value,
       currency: spec.currency,
       country: spec.country,
-      checkedAt: now ?? DateTime.now(),
+      checkedAt: now ?? discoveryClock(),
       marketQuote: true,
       readableQuote: true,
     );
@@ -1131,12 +1195,22 @@ class SourceCandidateValidator {
     String canonical(String v) =>
         v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
     const arena = {
-      'forex', 'spot', 'market', 'markets', 'live', 'today', 'trading',
-      'rise', 'rises', 'fall', 'falls',
+      'forex',
+      'spot',
+      'market',
+      'markets',
+      'live',
+      'today',
+      'trading',
+      'rise',
+      'rises',
+      'fall',
+      'falls',
     };
-    final tokens = canonical(
-      spec.model,
-    ).split(' ').where((t) => t.length >= 3 && !arena.contains(t)).toSet();
+    final tokens = canonical(spec.model)
+        .split(' ')
+        .where((t) => t.length >= 3 && !arena.contains(t))
+        .toSet();
     if (tokens.isEmpty) return false;
     final page = canonical(heading).split(' ').toSet();
     return tokens.every(page.contains);
@@ -1144,8 +1218,17 @@ class SourceCandidateValidator {
 
   static String? _unitOf(String v) {
     const units = [
-      'ounce', 'gram', 'kilogram', 'kilo', 'tola',
-      'baht', 'tael', 'carat', 'grain', 'ratti', 'masha',
+      'ounce',
+      'gram',
+      'kilogram',
+      'kilo',
+      'tola',
+      'baht',
+      'tael',
+      'carat',
+      'grain',
+      'ratti',
+      'masha',
     ];
     final c = v.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ');
     for (final u in units) {
@@ -1292,9 +1375,8 @@ class SourceCandidateValidator {
         i = text.indexOf(headline, i + 1);
       }
     }
-    bool headlineLinked(int pos) => hStarts.any(
-          (h) => pos >= h && pos <= h + headline.length + 160,
-        );
+    bool headlineLinked(int pos) =>
+        hStarts.any((h) => pos >= h && pos <= h + headline.length + 160);
     final fresh = <double, int>{};
     for (final e in candidates.entries) {
       final pos = e.value;
@@ -1309,8 +1391,7 @@ class SourceCandidateValidator {
       // 29-OCT-2026", "Gold update time ...", "Updated: ..."). A bare
       // nearby date proves nothing: goldpricez's stats block ends in a
       // stamp that belongs to the Performance section, not the quote.
-      if (headlineLinked(pos) &&
-          _hasLabeledCurrentStamp(text, spec, now)) {
+      if (headlineLinked(pos) && _hasLabeledCurrentStamp(text, spec, now)) {
         fresh[e.key] ??= pos;
       }
     }
@@ -1400,8 +1481,18 @@ class SourceCandidateValidator {
             near + radius > text.length ? text.length : near + radius,
           );
     const months = [
-      'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-      'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+      'jan',
+      'feb',
+      'mar',
+      'apr',
+      'may',
+      'jun',
+      'jul',
+      'aug',
+      'sep',
+      'oct',
+      'nov',
+      'dec',
     ];
     for (final day in [now, now.subtract(const Duration(days: 1))]) {
       final d = day.day;
@@ -1450,8 +1541,17 @@ class SourceCandidateValidator {
     DateTime now,
   ) {
     const arena = {
-      'forex', 'spot', 'market', 'markets', 'live', 'today', 'trading',
-      'rise', 'rises', 'fall', 'falls',
+      'forex',
+      'spot',
+      'market',
+      'markets',
+      'live',
+      'today',
+      'trading',
+      'rise',
+      'rises',
+      'fall',
+      'falls',
     };
     final tokens = spec.model
         .toLowerCase()
@@ -1480,16 +1580,32 @@ class SourceCandidateValidator {
     }
 
     const months = [
-      'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-      'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+      'jan',
+      'feb',
+      'mar',
+      'apr',
+      'may',
+      'jun',
+      'jul',
+      'aug',
+      'sep',
+      'oct',
+      'nov',
+      'dec',
     ];
     for (final day in [now, now.subtract(const Duration(days: 1))]) {
       final d = day.day;
       final m = months[day.month - 1];
       final y = day.year;
       final patterns = <RegExp>[
-        RegExp('\\b0?' + '$d' + '[ -]' + m + '[a-z]*[ -]' + '$y' + '\\b', caseSensitive: false),
-        RegExp('\\b' + m + '[a-z]*\\s+0?' + '$d' + ',?\\s+' + '$y' + '\\b', caseSensitive: false),
+        RegExp(
+          '\\b0?' + '$d' + '[ -]' + m + '[a-z]*[ -]' + '$y' + '\\b',
+          caseSensitive: false,
+        ),
+        RegExp(
+          '\\b' + m + '[a-z]*\\s+0?' + '$d' + ',?\\s+' + '$y' + '\\b',
+          caseSensitive: false,
+        ),
         RegExp('\\b' + '$y' + '-0?' + '${day.month}' + '-0?' + '$d' + '\\b'),
       ];
       for (final rx in patterns) {
@@ -1505,7 +1621,7 @@ class SourceCandidateValidator {
     if (spec.kind != 'productPrice' ||
         page.status != 200 ||
         !publicHttps(page.finalUrl) ||
-        page.body.length > 2000000 ||
+        page.body.length > kMaxSourcePageBytes ||
         validate(spec, page) != null) {
       return null;
     }
@@ -1541,7 +1657,10 @@ class SourceCandidateValidator {
     if (products.length != 1) return null;
     final product = products.single;
     final name = product['name']?.toString().trim() ?? '';
-    final exact = DiscoveryTaskParser.identityMatches(name, spec);
+    final exact =
+        DiscoveryTaskParser.identityMatches(name, spec) ||
+        (spec.storageGb == 0 &&
+            DiscoveryTaskParser.visibleIdentityMatches(name, spec));
     // General product titles often append descriptions. These can be leads,
     // but never pass as verified identities. iPhone's variant rules stay strict.
     String words(String s) =>
@@ -1691,6 +1810,30 @@ class DiscoveryResult {
   ]);
 }
 
+/// Plain-words reason for a search that verified no page, so the person can
+/// tell "search found nothing" from "pages found but none readable".
+String unpinnedNoHitIssue(
+  DiscoverySpec spec, {
+  required int found,
+  required int tried,
+  required int unreadable,
+}) {
+  if (found == 0) {
+    return 'Search returned no pages for “${spec.model}”. Try the exact product name, or paste a product page link. No watch was started.';
+  }
+  if (tried == 0) {
+    return 'Search returned results, but none were public web pages Lookout can read. Paste a product page link instead. No watch was started.';
+  }
+  final readable = tried - unreadable;
+  final parts = <String>[
+    if (unreadable > 0)
+      '$unreadable could not be read (blocked, too large, or unavailable)',
+    if (readable > 0)
+      '$readable were read, but none showed one exact in-stock ${spec.currency} price for this product',
+  ];
+  return 'Checked $tried of $found search results for “${spec.model}”: ${parts.join(', and ')}. Paste the product page link to check it directly. No watch was started.';
+}
+
 class SourceDiscoveryService {
   final SourceSearchProvider searchProvider;
   final DiscoveryPageReader pageReader;
@@ -1706,7 +1849,7 @@ class SourceDiscoveryService {
     SourceCandidate selected, {
     DateTime? now,
   }) async {
-    final time = now ?? DateTime.now();
+    final time = now ?? discoveryClock();
     final age = time.difference(selected.checkedAt);
     if (age.isNegative || age > const Duration(minutes: 5)) return null;
     try {
@@ -1750,7 +1893,8 @@ class SourceDiscoveryService {
                 SourceCandidateValidator.publicHttps(link.url) &&
                 seen.add(link.url.toString()),
           )
-          .take(8);
+          .take(8)
+          .toList();
       final pages = await Future.wait(
         candidates.map((link) async {
           try {
@@ -1763,6 +1907,9 @@ class SourceDiscoveryService {
           }
         }),
       );
+      final unreadable = pages
+          .where((p) => p == null || p.status != 200 || p.body.isEmpty)
+          .length;
       for (final page in pages.whereType<ProductPage>()) {
         final match = SourceCandidateValidator.validate(spec, page);
         if (match != null && !hits.any((h) => h.url == match.url)) {
@@ -1795,12 +1942,11 @@ class SourceDiscoveryService {
             .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
             .replaceAll(RegExp(r'^-+|-+$'), '');
         if (slug.isNotEmpty) {
-          final currencyPath =
-              spec.currency == 'USD' ? '' : '/${spec.currency.toLowerCase()}';
+          final currencyPath = spec.currency == 'USD'
+              ? ''
+              : '/${spec.currency.toLowerCase()}';
           final leads = <Uri>[
-            Uri.parse(
-              'https://www.coingecko.com/en/coins/$slug$currencyPath',
-            ),
+            Uri.parse('https://www.coingecko.com/en/coins/$slug$currencyPath'),
             if (spec.currency == 'USD')
               Uri.parse('https://www.coinbase.com/price/$slug'),
           ];
@@ -1816,12 +1962,8 @@ class SourceDiscoveryService {
           };
           final country = goldpricezCountry[spec.currency];
           if (country != null &&
-              RegExp(r'\bgold\b', caseSensitive: false).hasMatch(
-                spec.model,
-              )) {
-            leads.add(
-              Uri.parse('https://goldpricez.com/$country/ounce'),
-            );
+              RegExp(r'\bgold\b', caseSensitive: false).hasMatch(spec.model)) {
+            leads.add(Uri.parse('https://goldpricez.com/$country/ounce'));
           }
           final leadPages = await Future.wait(
             leads.map((url) async {
@@ -1850,7 +1992,12 @@ class SourceDiscoveryService {
             ? (spec.isText
                   ? 'No readable public page matching this subject was verified. No watch was started.'
                   : spec.storageGb == 0
-                  ? 'No page with a provable current price for this exact subject and currency was verified. Try again later or use an optional manual URL. No watch was started.'
+                  ? unpinnedNoHitIssue(
+                      spec,
+                      found: links.length,
+                      tried: candidates.length,
+                      unreadable: unreadable,
+                    )
                   : 'No exact, in-stock product page with a readable current price was verified. Try again later or use an optional manual URL. No watch was started.')
             : null,
         List.unmodifiable(review),
@@ -2008,7 +2155,7 @@ class HttpDiscoveryPageReader implements DiscoveryPageReader {
       final bytes = <int>[];
       await for (final chunk in response) {
         bytes.addAll(chunk);
-        if (bytes.length > 2000000) {
+        if (bytes.length > kMaxSourcePageBytes) {
           throw const DiscoveryUnavailable('Source page is too large.');
         }
       }
@@ -2080,7 +2227,8 @@ class DiscoveredSourceReader {
           : spec.marketQuote
           ? SourceCandidateValidator.validateQuote(spec, page)
           : SourceCandidateValidator.validate(spec, page);
-      value ??= SourceCandidateValidator.validate(spec, page) ??
+      value ??=
+          SourceCandidateValidator.validate(spec, page) ??
           SourceCandidateValidator.validateQuote(spec, page) ??
           SourceCandidateValidator.validateReadableQuote(spec, page);
       if (value == null) {

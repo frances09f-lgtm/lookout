@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -223,6 +225,19 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
     }
   }
 
+  /// The country/currency this watch was saved with, so a re-review keeps them.
+  static String? _savedSourceField(Agent agent, String key) {
+    final identity = agent.sourceIdentity;
+    if (identity == null) return null;
+    try {
+      final data = jsonDecode(identity);
+      final value = data is Map ? data[key] : null;
+      return value is String && value.isNotEmpty ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _findSource() async {
     final agent = _agent;
     if (agent == null) return;
@@ -233,6 +248,8 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
           discovery: widget.discovery ?? defaultSourceDiscovery(),
           fixedTarget: agent.target,
           fixedCondition: agent.condition,
+          initialCountry: _savedSourceField(agent, 'country'),
+          initialCurrency: _savedSourceField(agent, 'currency'),
         ),
       ),
     );
@@ -379,11 +396,11 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                               Flexible(
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 6),
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: running
-                                        ? accent
-                                        : xTrack(context),
+                                    color: running ? accent : xTrack(context),
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   child: Text(
@@ -429,25 +446,21 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                           const SizedBox(height: 6),
                           Text(
                             a.conditionLabel,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
                                     fontWeight: FontWeight.w700,
-                                    color: running
-                                        ? XColors.ink
-                                        : xInk(context)),
+                                  color: running ? XColors.ink : xInk(context),
+                                ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             a.typeLabel,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
                                     color: running
                                         ? XColors.inkSoft
-                                        : xInkSoft(context)),
+                                      : xInkSoft(context),
+                                ),
                           ),
                         ],
                       ),
@@ -840,9 +853,8 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                 if (_activity.isEmpty)
                   const Text('No activity yet. Run a check to see the log.')
                 else
-                  ...groupHistoryCycles(_activity).map(
-                    (cycle) => CycleCard(cycle: cycle),
-                  ),
+                  ...groupHistoryCycles(_activity)
+                      .map((cycle) => CycleCard(cycle: cycle)),
               ],
             ),
     );
