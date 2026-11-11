@@ -407,7 +407,7 @@ class AgentCard extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        agent.title,
+                        agent.displayName,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                           height: 1.25,
@@ -443,7 +443,8 @@ class AgentCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '${agent.typeLabel} · ${agent.conditionLabel}',
+                  agent.targetLabel ??
+                      '${agent.typeLabel} · ${agent.conditionLabel}',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: onPastel ? XColors.inkSoft : xInkSoft(context),
                   ),
