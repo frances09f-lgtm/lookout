@@ -1,7 +1,7 @@
 name: lookout
 description: "Lookout - your personal background agent."
 publish_to: 'none'
-version: 1.1.24+72
+version: 1.1.25+73
 
 environment:
   sdk: ^3.13.5
