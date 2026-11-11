@@ -242,6 +242,93 @@ class Agent {
   static String _fmtNum(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
+  /// Thousands-grouped, at most 2 decimals: 80199.0223364612 -> 80,199.02.
+  static String fmtGrouped(double v) {
+    final neg = v < 0;
+    final abs = v.abs();
+    final text =
+        abs == abs.roundToDouble() ? '${abs.toInt()}' : abs.toStringAsFixed(2);
+    final dot = text.indexOf('.');
+    final intPart = dot < 0 ? text : text.substring(0, dot);
+    final grouped = intPart.replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+$)'),
+      (m) => '${m[1]},',
+    );
+    return '${neg ? '-' : ''}$grouped${dot < 0 ? '' : text.substring(dot)}';
+  }
+
+  /// Currency symbol mentioned in the prompt, if any ('₹', '$').
+  String? get _promptUnit {
+    final text = '$title\n$originalPrompt';
+    if (text.contains('₹') ||
+        RegExp(r'\b(?:rs\.?|inr)\b', caseSensitive: false).hasMatch(text)) {
+      return '₹';
+    }
+    if (text.contains(r'$') ||
+        RegExp(r'\busd\b', caseSensitive: false).hasMatch(text)) {
+      return r'$';
+    }
+    return null;
+  }
+
+  /// Card title for numeric value watches: the creation title minus the
+  /// leading command ("Tell me when …") and the trailing condition phrase
+  /// ("drops below ₹70,000"), so the card names just the watched thing.
+  /// The title sentence is frozen at creation while the target can be
+  /// edited later, so the number lives on the card subtitle instead.
+  /// Reminders, text watches and unmatched phrasings keep their full title.
+  String get displayName {
+    if (type != AgentType.valueWatch || isTextWatch) return title;
+    var s = title.replaceAll(
+      RegExp(r'https?://\S+', caseSensitive: false),
+      '',
+    );
+    s = s
+        .replaceFirst(
+          RegExp(
+            r'^\s*(?:please\s+)?(?:tell|notify|alert)\s+me\s+(?:when|if|at|once)\s+',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceFirst(
+          RegExp(
+            r'^\s*(?:please\s+)?let\s+me\s+know\s+(?:when|if|once)\s+',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceFirst(
+          RegExp(
+            r'^\s*(?:watch|track|monitor|check)\s+(?:the\s+)?',
+            caseSensitive: false,
+          ),
+          '',
+        );
+    final cut = RegExp(
+      r'(?:^|\s)(?:drops?\s+(?:to|below)|falls?\s+(?:to|below)|'
+      r'go(?:es)?\s+(?:below|above|under|over)|rises?\s+(?:above|over)|'
+      r'crosses?|reaches?|hits?|comes?\s+(?:below|under)|down\s+to|'
+      r'becomes?|gets?|cheaper|costlier|below|above|under|over|'
+      r'more\s+than|less\s+than|target|limit)\b',
+      caseSensitive: false,
+    ).firstMatch(s);
+    if (cut != null) s = s.substring(0, cut.start);
+    s = s.replaceAll(RegExp(r'[\s.,;:\-–—]+$'), '').trim();
+    return s.length >= 3 ? s : title;
+  }
+
+  /// Card subtitle for numeric value watches: the live stored target with
+  /// its direction and unit, e.g. 'Target: below ₹80,000'. Read from the
+  /// stored condition and target (not the frozen title sentence), so an
+  /// edited target is what the card shows. Null for other types.
+  String? get targetLabel {
+    if (type != AgentType.valueWatch || isTextWatch) return null;
+    final dir = condition == WatchCondition.greaterThan ? 'above' : 'below';
+    final unit = _promptUnit ?? '';
+    return 'Target: $dir $unit${fmtGrouped(target)}';
+  }
+
   Map<String, Object?> toMap() => {
     'id': id,
     'title': title,
