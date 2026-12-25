@@ -164,7 +164,11 @@
     } catch (e) { return { top: 99999, size: 0 }; }
   }
 
-  var EMI_RE = /(emi|per month|monthly|\/month|\/mo\b|no cost emi|instal?lment|x\s*[0-9]+\s*month|[0-9]+\s*months?\s*(emi|plan))/i;
+  var EMI_RE = /(emi|per month|monthly|\/month|\/mo\b|no cost emi|instal?lment|x\s*[0-9]+\s*months?|x\s*[0-9]+\s*m\b|[0-9]+\s*months?\s*(emi|plan)|\bpay\s*₹)/i;
+  // A price that only applies with a bank card, a coupon or an exchange is not
+  // the price on the page: Flipkart's "Lowest price for you" sits beside the
+  // real one.
+  var CONDITIONAL_RE = /(lowest price|bank offer|coupon|with\s+.*card|special price|offer price|exchange offer|on exchange|only with|apply offer)/i;
   var FEE_RE = /(delivery|shipping|handling|platform fee|installation|tax|gst|coupon|wallet|cashback|exchange)/i;
   var UNIT_RE = /(\/kg|\/g\b|per kg|per gram|per 100|per piece|\/piece|\/unit|per unit|\/ml|\/l\b|per litre|per liter|\/ltr|per pack)/i;
   var SAVE_RE = /(you save|savings|% off|\boff\b|discount|deal price|special price|was\b|m\.?r\.?p|list price|maximum retail|strike)/i;
@@ -180,7 +184,7 @@
     return score;
   }
 
-  function fullScore(el, text, withSymbol) {
+  function fullScore(el, text, withSymbol, structuredPrice) {
     var score = 0;
     var lower = text.toLowerCase();
     var chain = classChain(el, 2);
@@ -195,11 +199,19 @@
     if (EMI_RE.test(ctx)) score -= 6;
     if (FEE_RE.test(ctx)) score -= 4;
     if (UNIT_RE.test(lower) || UNIT_RE.test(ctx)) score -= 3;
+    if (CONDITIONAL_RE.test(ctx)) score -= 2;
 
     var fs = fontSize(el);
-    if (fs >= 28) score += 3;
-    else if (fs >= 20) score += 2;
-    else if (fs >= 15) score += 1;
+    if (fs >= 26) score += 3;
+    else if (fs >= 19) score += 2;
+    else if (fs >= 14) score += 1;
+
+    // A visible price that agrees with the page's own structured data is the
+    // page's real price; one that does not is a variant, an offer or a fee.
+    if (structuredPrice != null &&
+        Math.abs(structuredPrice - parseFloat(text.replace(/[^0-9.]/g, ''))) === 0) {
+      score += 3;
+    }
 
     var box = geometry(el);
     if (box.size > 4000) score += 1;
@@ -242,12 +254,12 @@
     return list.slice(0, SHORTLIST);
   }
 
-  function scoreShortlist(shortlist) {
+  function scoreShortlist(shortlist, structuredPrice) {
     var scored = [];
     for (var i = 0; i < shortlist.length; i++) {
       var c = shortlist[i];
       if (struckThrough(c.el)) continue;
-      var s = fullScore(c.el, c.text, c.withSymbol);
+      var s = fullScore(c.el, c.text, c.withSymbol, structuredPrice);
       var cls = '';
       try { cls = clean(String(c.el.className || '')).slice(0, 60); } catch (e) { cls = ''; }
       scored.push({
@@ -421,8 +433,12 @@
       prices: ld.prices
     };
 
+    var meta = readMeta();
+    var structured = ld.price != null ? ld.price : meta.price;
+    var structuredCurrency = ld.currency || meta.currency;
+
     // ---- visible scan (first path) -----------------------------------------
-    var scored = scoreShortlist(collectCandidates());
+    var scored = scoreShortlist(collectCandidates(), structured);
     out.candidates = scored.slice(0, 6);
 
     var best = scored.length ? scored[0] : null;
@@ -435,10 +451,6 @@
         }
       }
     }
-
-    var meta = readMeta();
-    var structured = ld.price != null ? ld.price : meta.price;
-    var structuredCurrency = ld.currency || meta.currency;
 
     // A number with no currency anywhere near it is not a price ("iPhone 15"
     // scored like one). Only a currency-bearing candidate, or a structured

@@ -38,6 +38,15 @@ test('generic shop: sale price, not the struck-through compare-at price', () => 
   assert.equal(r.price, 2499);
 });
 
+test('Flipkart page as it renders today: the selling price, not the "Lowest price for you" card or its EMI', () => {
+  // Recorded from a live page on 2026-12-25: the selling price is 27px, the
+  // conditional offer card shows a 20px price beside a 6-month EMI amount.
+  const r = run('flipkart_live_price_block.html', 'https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm3234701b0863a');
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  assert.equal(r.price, 69999);
+  assert.equal(r.jsonLd.price, 69999);
+});
+
 test('MRP-only page: no price is invented', () => {
   const r = run('mrp_only.html');
   assert.equal(r.status, 'no_price', JSON.stringify(r));

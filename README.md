@@ -61,12 +61,42 @@ lib/
 - Some OEMs (Xiaomi/Oppo/Vivo) aggressively kill background work; keep
   battery optimisation unrestricted for Lookout for the most reliable timing.
 
+## Reading pages (v1.1.26)
+
+A watch's value is read from the page itself. Two readers, in this order:
+
+1. **Browser page read** - `packages/lookout_webreader` loads the page in a real
+   Android WebView, so the page's own JavaScript runs and cookies/redirects
+   behave as they do in the phone's browser. The extractor in
+   `assets/js/price_extract.js` is then evaluated in the loaded page. It scores
+   price candidates (currency symbol, price/amount class hints, type size,
+   position, near the product title, agreement with the page's structured data)
+   and rejects struck-through MRP, EMI instalments, per-unit rates, delivery
+   fees and savings. JSON-LD `Product`/`offers` and price meta tags are a second
+   path. A captcha or bot wall comes back as **blocked**, never as a price.
+2. **Plain page read** - the original HTTP reader (`lib/services/page_fetch.dart`),
+   used when no browser can read the page at all.
+
+The reader is a Flutter plugin, not app code, because background checks run in
+separate Flutter engines (WorkManager worker, exact-alarm engine) and only a
+registered plugin is reachable there. It adds no foreground service, no extra
+alarm and no hardcoded user agent, and it never solves or submits a captcha.
+
+The extractor is tested where it runs: `test/js` runs
+`assets/js/price_extract.js` in jsdom against saved page snippets (Amazon,
+Flipkart - including the live 2026-12-25 price block - a generic shop, an
+MRP-only page, an EMI-only page, a per-unit page and a captcha page).
+`tool/embed_extractor.py` embeds the same file into the app for background
+isolates, and `flutter test` fails if the two copies drift apart.
+
 ## Setup & test
 
 ```
 flutter pub get
-flutter test      # 14 tests: parser, check engine, repository, UI smoke
-flutter run       # debug build on a device/emulator
+flutter test                                  # Dart suite (check engine, reader, UI)
+(cd test/js && npm ci && node --test)          # the injected price extractor
+python3 tool/embed_extractor.py --check        # embedded copy matches the tested file
+flutter run                                    # debug build on a device/emulator
 ```
 
 Release builds are signed with a persistent keystore (CI restores it from
