@@ -101,7 +101,18 @@ jobs:
       - name: Build APK
         run: |
           APP_VERSION=$(grep '^version:' pubspec.yaml | sed -E 's/version: ([0-9.]+).*/\1/')
-          flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --build-name="$APP_VERSION" -v
+          set -o pipefail
+          flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --build-name="$APP_VERSION" -v 2>&1 | tee /tmp/build.log
+      # The Actions API is not readable by the tooling that needs to see why a
+      # build broke; the log is published as a draft release asset so plain
+      # contents access can read it.
+      - name: Publish the build log when the APK build fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -c 200000 /tmp/build.log > /tmp/build-tail.log || true
+          gh release create "build-log-${GITHUB_RUN_NUMBER}" /tmp/build-tail.log --target "$GITHUB_SHA" --title "Build log run ${GITHUB_RUN_NUMBER} (diagnostic, not a release)" --notes "Gradle/flutter build output for a failed build. Not a release." --draft || true
       - run: mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Lookout.apk"
       - name: Verify production APK identity and certificate
         run: |
