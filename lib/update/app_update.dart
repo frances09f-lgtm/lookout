@@ -241,7 +241,9 @@ class UpdateChecker {
       throw StateError('update feed entry malformed');
     }
     return UpdateInfo(
-      version: v,
+      // The feed publishes "v1.1.25"; the dialog and the comparison both use
+      // the bare number, exactly as the GitHub path does.
+      version: v.replaceFirst(RegExp(r'^[vV]'), ''),
       notes: (e['notes'] as String? ?? '').trim(),
       apkUrl: apk,
     );

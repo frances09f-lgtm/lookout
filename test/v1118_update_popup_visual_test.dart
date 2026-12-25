@@ -47,17 +47,29 @@ class _FeedClient extends http.BaseClient {
   }
 }
 
+/// The update feed body as published (recorded from
+/// https://lookout-apk.pages.dev/update.json on 2026-12-25). A build must never
+/// fail because a page is down or the feed has been bumped: the live feed is
+/// checked in test_live/update_feed_live_test.dart instead.
+const String _recordedFeed = r'''
+{
+  "lookout": {
+    "version": "v1.1.25",
+    "notes": "New in 1.1.25: watch cards are shorter - they now show only the product name and a live Target line.",
+    "apk": "https://lookout-apk.pages.dev/Lookout-v1.1.25.apk"
+  }
+}
+''';
+
 void main() {
-  testWidgets('v1.1.23 update dialog renders the live feed', (t) async {
-    String liveBody = '';
+  testWidgets('update dialog renders the published feed shape', (t) async {
     await t.runAsync(() async {
       await Directory('/tmp/lookout-shots').create(recursive: true);
       await _loadFonts();
       HttpOverrides.global = null;
-      final r = await http
-          .get(Uri.parse('https://lookout-apk.pages.dev/update.json'));
-      expect(r.statusCode, 200);
-      liveBody = r.body;
+      expect(jsonDecode(_recordedFeed)['lookout']['version'], 'v1.1.25');
+    });
+    const liveBody = _recordedFeed;
       final v = jsonDecode(liveBody)['lookout']['version'];
       expect(v, '1.1.23');
     });
@@ -96,7 +108,7 @@ void main() {
     await t.tap(find.text('Check for updates'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 800));
-    expect(find.text('Lookout 1.1.23 is available'), findsOneWidget);
+    expect(find.text('Lookout 1.1.25 is available'), findsOneWidget);
     await t.runAsync(() => _shot(rootKey, 'v1118-dialog-light'));
     await t.tap(find.text('Later'));
     await t.pump();
@@ -106,7 +118,7 @@ void main() {
     await t.tap(find.text('Check for updates'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 800));
-    expect(find.text('Lookout 1.1.23 is available'), findsOneWidget);
+    expect(find.text('Lookout 1.1.25 is available'), findsOneWidget);
     await t.runAsync(() => _shot(rootKey, 'v1118-dialog-dark'));
   });
 }
