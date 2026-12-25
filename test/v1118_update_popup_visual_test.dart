@@ -70,15 +70,12 @@ void main() {
       expect(jsonDecode(_recordedFeed)['lookout']['version'], 'v1.1.25');
     });
     const liveBody = _recordedFeed;
-      final v = jsonDecode(liveBody)['lookout']['version'];
-      expect(v, '1.1.23');
-    });
     SharedPreferences.setMockInitialValues({});
     debugRunUpdateChecksInTests = true;
     addTearDown(() => debugRunUpdateChecksInTests = false);
     await t.binding.setSurfaceSize(const Size(390, 844));
     final rootKey = GlobalKey();
-    // Users upgrade from 1.1.16 (last feed version) - dialog must show 1.1.18.
+    // Users upgrade from 1.1.16 - the dialog must offer the feed's version.
     UpdateChecker checker() => UpdateChecker(
           client: _FeedClient(liveBody),
           currentVersion: () async => '1.1.16',
