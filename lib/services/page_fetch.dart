@@ -14,11 +14,16 @@ class FetchOutcome {
   /// Human-readable explanation, e.g. 'Found 180.0 on bookmyshow.com' or
   /// 'Could not fetch page (HTTP 403)' or 'No price found on the page'.
   final String detail;
-  const FetchOutcome._(this.ok, this.value, this.detail);
-  factory FetchOutcome.found(double value, String detail) =>
-      FetchOutcome._(true, value, detail);
-  factory FetchOutcome.failed(String detail) =>
-      FetchOutcome._(false, null, detail);
+
+  /// Which reader produced this result, when it is worth showing: a page read
+  /// in the app's browser, or a plain HTTP read. Null when the caller's own
+  /// label applies (manual value, a test fake).
+  final String? method;
+  const FetchOutcome._(this.ok, this.value, this.detail, [this.method]);
+  factory FetchOutcome.found(double value, String detail, {String? method}) =>
+      FetchOutcome._(true, value, detail, method);
+  factory FetchOutcome.failed(String detail, {String? method}) =>
+      FetchOutcome._(false, null, detail, method);
 }
 
 /// Fetches a web page and extracts the most plausible numeric value from it.
@@ -481,7 +486,16 @@ class PageValueFetcher {
 
     final raw = await _fetchBody(url);
     if (raw.error != null) return FetchOutcome.failed(raw.error!);
-    final body = raw.body!;
+    return extractFromHtml(raw.body!, url);
+  }
+
+  /// Reads a price out of a page body. Shared by the plain HTTP path and by
+  /// the browser reader, which hands over the page as the browser rendered it.
+  /// Preference order: Amazon's buy box (EMI-safe), a TradingView live quote,
+  /// the retailer's own header price, product-bound JSON-LD offers, then
+  /// generic text. Never invents a value.
+  static FetchOutcome extractFromHtml(String body, String url) {
+    final host = Uri.parse(url).host;
     if (isAmazonHost(url)) {
       // Amazon is EMI-safe or nothing: only the buy-box price blocks count,
       // and there is no generic-text fallback to misread an EMI amount.

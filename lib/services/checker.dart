@@ -15,6 +15,7 @@ import '../domain/ticket_task.dart';
 import 'alarm_engine.dart';
 import 'notifications.dart';
 import 'page_fetch.dart';
+import 'price_reader.dart';
 import 'source_discovery.dart';
 import 'usage_reporter.dart';
 
@@ -70,7 +71,7 @@ class AgentChecker {
     this.readMethod = 'Automatic page read',
     Future<FetchOutcome> Function(Agent agent)? strictFetcher,
   }) : now = clock ?? DateTime.now,
-       fetcher = fetcher ?? PageValueFetcher.fetchValue,
+       fetcher = fetcher ?? PriceReader.fetchValue,
        strictFetcher = strictFetcher ?? DiscoveredSourceReader.fetch;
 
   bool _cycleRunning = false;
@@ -130,6 +131,9 @@ class AgentChecker {
     bool currentChanged = false;
     bool successfulRead = false;
     bool evaluated = true;
+    // Which reader actually produced the value (browser page read, plain read),
+    // so the task card names the method that was used.
+    String? usedMethod;
     // Hard source block (HTTP 401/403) as opposed to a transient failure:
     /// only these count toward pausing automatic checks.
     bool hardBlock = false;
@@ -158,6 +162,7 @@ class AgentChecker {
                   ? (outcome.value == 0 || outcome.value == 1)
                   : outcome.value! > 0)) {
             successfulRead = true;
+            usedMethod = outcome.method;
             if (outcome.value != agent.currentValue) {
               newCurrent = outcome.value;
               currentChanged = true;
@@ -245,7 +250,7 @@ class AgentChecker {
       lastCheckedAt: at,
       lastSuccessfulReadAt: successfulRead ? at : null,
       lastSuccessfulValue: successfulRead ? newCurrent : null,
-      lastReadMethod: successfulRead ? readMethod : null,
+      lastReadMethod: successfulRead ? (usedMethod ?? readMethod) : null,
       lastReadSourceUrl: successfulRead ? agent.sourceUrl : null,
       nextCheckAt: at.add(agent.checkInterval),
       currentValue: newCurrent,
@@ -317,7 +322,10 @@ class AgentChecker {
     return CheckResult(met, detail, evaluated: evaluated);
   }
 
-  static final _hardBlockPattern = RegExp(r'HTTP (401|403)\b');
+  // A hard block pauses automatic checks: an HTTP 401/403 wall, or a page the
+  // browser could only reach as a captcha / bot wall.
+  static final _hardBlockPattern =
+      RegExp(r'HTTP (401|403)\b|Site blocked the check');
   static bool _isHardBlock(String detail) => _hardBlockPattern.hasMatch(detail);
 
   static String _fmt(double v) =>

@@ -1,0 +1,19 @@
+name: lookout_webreader
+description: Reads a page the way a phone browser reads it - a real Android WebView, with the page's own JavaScript running - and returns the extracted price.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.ambi.lookout_webreader
+        pluginClass: LookoutWebReaderPlugin

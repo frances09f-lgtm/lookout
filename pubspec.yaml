@@ -1,7 +1,7 @@
 name: lookout
 description: "Lookout - your personal background agent."
 publish_to: 'none'
-version: 1.1.25+73
+version: 1.1.26+74
 
 environment:
   sdk: ^3.13.5
@@ -17,6 +17,10 @@ dependencies:
   android_alarm_manager_plus: ^5.1.2
   flutter_local_notifications: ^19.5.0
   html: ^0.15.7
+  # Reads a page the way the phone's browser does (real WebView, the page's own
+  # JavaScript running) - the reader that gets past store bot walls.
+  lookout_webreader:
+    path: packages/lookout_webreader
 
 dev_dependencies:
   flutter_test:

@@ -1,0 +1,12 @@
+{
+  "name": "lookout-price-extractor-tests",
+  "private": true,
+  "type": "module",
+  "description": "Runs the injected WebView price extractor against saved page snippets.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}

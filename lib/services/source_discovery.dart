@@ -8,6 +8,9 @@ import 'package:html/parser.dart' as html;
 import '../domain/agent.dart';
 import '../domain/parser.dart';
 import '../domain/ticket_task.dart';
+// The browser page reader is the first reader for a reviewed source; it lives
+// in its own file because it is the only part that needs the WebView plugin.
+import 'webview_page_reader.dart';
 
 /// Foreground discovery only. No automatic subscription, page substitution,
 /// broad search scraping, or model/API credentials embedded in the app.
@@ -2205,16 +2208,51 @@ class ReviewedSource {
 /// Every later check revalidates the saved identity and current offer; never
 /// falls back to the first number on a page or a search snippet.
 class DiscoveredSourceReader {
+  /// Reads a reviewed source and validates what it shows.
+  ///
+  /// The page is read the way the phone's browser reads it first (many stores
+  /// serve a plain reader nothing at all), then the plain HTTP reader is tried
+  /// when the rendered page does not verify. A caller-supplied [reader] is used
+  /// on its own, which is how the tests drive this.
   static Future<FetchOutcome> fetch(
     Agent agent, {
     DiscoveryPageReader? reader,
   }) async {
+    final DiscoverySpec spec;
     try {
-      final spec = DiscoverySpec.forAgent(agent);
-      final page = await (reader ?? const HttpDiscoveryPageReader())
-          .read(Uri.parse(agent.sourceUrl!))
-          .timeout(const Duration(seconds: 8));
-      if (page.finalUrl != Uri.parse(agent.sourceUrl!)) {
+      spec = DiscoverySpec.forAgent(agent);
+    } catch (_) {
+      return FetchOutcome.failed(
+        'The reviewed source could not be read; no current evidence was verified',
+      );
+    }
+    final url = Uri.parse(agent.sourceUrl!);
+    final readers = <DiscoveryPageReader>[
+      reader ?? const BrowserDiscoveryPageReader(),
+      if (reader == null) const HttpDiscoveryPageReader(),
+    ];
+    FetchOutcome? failure;
+    for (final pageReader in readers) {
+      final outcome = await _readOnce(spec, url, pageReader);
+      if (outcome.ok) return outcome;
+      failure ??= outcome;
+    }
+    return failure ??
+        FetchOutcome.failed(
+          'The reviewed source could not be read; no current evidence was verified',
+        );
+  }
+
+  static Future<FetchOutcome> _readOnce(
+    DiscoverySpec spec,
+    Uri url,
+    DiscoveryPageReader reader,
+  ) async {
+    try {
+      final page = await reader
+          .read(url)
+          .timeout(const Duration(seconds: 25));
+      if (page.finalUrl != url) {
         return FetchOutcome.failed(
           'The saved source address changed; review it again',
         );
@@ -2241,6 +2279,7 @@ class DiscoveredSourceReader {
         spec.isText
             ? '${value.readingLabel}: “${spec.phrase}” on ${value.url.host}; this page only'
             : '${value.product}: ${value.currency} ${value.price} on ${value.url.host}',
+        method: 'Reviewed source page read',
       );
     } catch (_) {
       return FetchOutcome.failed(

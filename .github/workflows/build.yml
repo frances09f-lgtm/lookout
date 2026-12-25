@@ -33,6 +33,16 @@ jobs:
           LOOKOUT_KEY_PASSWORD=${{ secrets.LOOKOUT_KEY_PASSWORD }}
           GP
       - run: flutter pub get
+      - name: Price extractor tests (saved page snippets, real DOM)
+        # The injected WebView extractor is JavaScript, so it is tested where it
+        # runs: assets/js/price_extract.js against Amazon / Flipkart / generic
+        # shop / MRP-only / EMI-only / captcha snippets, in jsdom.
+        working-directory: test/js
+        run: |
+          npm ci --no-audit --no-fund
+          node --test
+      - name: Embedded extractor is in sync with the tested file
+        run: python3 tool/embed_extractor.py --check
       - name: Run deterministic test suite (release gate; network-dependent smoke lives in test_live/)
         id: gate
         run: |
@@ -104,7 +114,7 @@ jobs:
           test "$CERT_SHA" = '21e086dd5542df3c6f3cb10318e2508517edd28d91f5a388cc3fa79f2e74bdd4'
           "$AAPT" dump badging "$APK" | tee /tmp/badging.txt
           grep -F "package: name='com.ambi.lookout'" /tmp/badging.txt
-          grep -F "versionName='1.1.25'" /tmp/badging.txt
+          grep -F "versionName='1.1.26'" /tmp/badging.txt
           test "${{ github.run_number }}" -gt 308
           sha256sum "$APK"
       - uses: actions/upload-artifact@v4

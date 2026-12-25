@@ -9,6 +9,7 @@ import 'expressive.dart';
 import 'press_feedback.dart';
 import 'source_review_screen.dart';
 import '../services/page_fetch.dart';
+import '../services/price_reader.dart';
 import '../services/source_discovery.dart';
 
 class CreateAgentScreen extends StatefulWidget {
@@ -210,12 +211,11 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
       _testedUrl = null;
     });
     final FetchOutcome outcome;
-    // Amazon pages run through the same EMI-safe path as background checks:
-    // only the buy-box price blocks count, so an EMI amount can no longer
-    // come back as the verified price.
-    final fetch =
-        PageValueFetcher.debugFetchValue ?? PageValueFetcher.fetchValue;
-    outcome = await fetch(url);
+    // The same reader the background checks use: the page in a real browser
+    // first (that is what gets past a store's bot wall), then the plain HTTP
+    // read. Amazon's EMI-safe buy-box rule lives inside that path, so an EMI
+    // amount can never come back as the verified price.
+    outcome = await PriceReader.fetchValue(url);
     if (!mounted || _urlController.text.trim() != url) return;
     setState(() {
       _testingLink = false;
