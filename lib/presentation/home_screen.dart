@@ -22,19 +22,19 @@ class HomeScreen extends StatefulWidget {
 
   static void _noopTheme(bool _) {}
 
-  const HomeScreen(
-      {super.key,
-      required this.repo,
-      required this.checker,
-      this.isDark = false,
-      this.onToggleTheme = _noopTheme});
+  const HomeScreen({
+    super.key,
+    required this.repo,
+    required this.checker,
+    this.isDark = false,
+    this.onToggleTheme = _noopTheme,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with WidgetsBindingObserver {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<Agent> _agents = [];
   bool _loading = true;
 
@@ -42,7 +42,6 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // In-app self-update: check the latest release once after first frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) maybePromptUpdate(context);
     });
@@ -57,7 +56,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Returning to the app re-evaluates completion expiries.
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
@@ -71,9 +69,6 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  /// Completed cards leave the watchlist the moment they complete - the
-  /// user asked for completed tasks to be removed immediately, every time.
-  /// Removing the card never deletes the record: History keeps it.
   bool _staysOnWatchlist(Agent a) => a.status != AgentStatus.completed;
 
   int _count(AgentStatus s) => _agents
@@ -89,9 +84,6 @@ class _HomeScreenState extends State<HomeScreen>
       MaterialPageRoute(builder: (_) => CreateAgentScreen(repo: widget.repo)),
     );
     _refresh();
-    // Creation is confirmed explicitly: the create flow can also end with
-    // no task (review abandoned, revalidation failed), and the two endings
-    // must not look alike.
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Task created')),
@@ -106,30 +98,110 @@ class _HomeScreenState extends State<HomeScreen>
     _refresh();
   }
 
-  Widget _summaryPill(String label, int count, Color bg, Color fg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration:
-            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(22)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('$count',
+  Widget _headerIconButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(left: 8),
+      decoration: BoxDecoration(
+        color: xPanel(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: xBorder(context)),
+      ),
+      child: IconButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon, size: 20, color: xInkSoft(context)),
+      ),
+    );
+  }
+
+  Widget _statCard({
+    required String label,
+    required int count,
+    required Color dotColor,
+    required Color lightTint,
+    required Color darkTint,
+    required Color lightFg,
+    required Color darkFg,
+  }) {
+    final dark = xIsDark(context);
+    final fg = dark ? darkFg : lightFg;
+    final tint = dark ? darkTint : lightTint;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 96),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: xPanel(context),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: xBorder(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
                 style: TextStyle(
-                    fontSize: 18, fontWeight: FontWeight.w800, color: fg)),
-            const SizedBox(width: 6),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
-          ],
-        ),
-      );
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: xInkSoft(context),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: tint,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
+                letterSpacing: -0.5,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: fg,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final dark = xIsDark(context);
     final needsSource = _agents
         .where((a) => a.status == AgentStatus.active && a.needsSourceResolution)
         .length;
+    final visible = _agents.where(_staysOnWatchlist).toList();
+    final failedCount = _count(AgentStatus.failed);
+    final countSummary = visible.length == _agents.length
+        ? '${_agents.length} total'
+        : '${visible.length} shown · ${_agents.length} total';
+
     return Scaffold(
       bottomNavigationBar: XDock(
         selected: 0,
@@ -149,149 +221,219 @@ class _HomeScreenState extends State<HomeScreen>
                     onRefresh: _refresh,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 132),
                       children: [
+                        // Brand header
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(10),
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
-                                color: xInk(context),
-                                borderRadius: BorderRadius.circular(16),
+                                color: XColors.mintDeep,
+                                borderRadius: BorderRadius.circular(13),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: XColors.mintDeep.withValues(alpha: dark ? 0.35 : 0.22),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
                               ),
-                              child: Icon(Icons.visibility_rounded,
-                                  color: xIsDark(context)
-                                      ? XColors.ink
-                                      : Colors.white,
-                                  size: 22),
+                              child: const Icon(
+                                Icons.radar_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
                             ),
                             const SizedBox(width: 12),
                             const Expanded(
-                              child: Text('Lookout',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.8)),
+                              child: Text(
+                                'Lookout',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                ),
+                              ),
                             ),
-                            IconButton(
+                            _headerIconButton(
                               onPressed: () =>
                                   widget.onToggleTheme(!widget.isDark),
                               tooltip: widget.isDark
                                   ? 'Switch to light mode'
                                   : 'Switch to dark mode',
-                              icon: Icon(
-                                widget.isDark
-                                    ? Icons.wb_sunny_rounded
-                                    : Icons.dark_mode_rounded,
-                                color: xInkSoft(context),
-                              ),
+                              icon: widget.isDark
+                                  ? Icons.wb_sunny_rounded
+                                  : Icons.dark_mode_rounded,
                             ),
-                            IconButton(
+                            _headerIconButton(
                               onPressed: () => checkUpdateManually(context),
                               tooltip: 'Check for updates',
-                              icon: Icon(
-                                  Icons.system_update_alt_rounded,
-                                  color: xInkSoft(context)),
+                              icon: Icons.system_update_alt_rounded,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
+
+                        // Hero banner
                         Text(
                           'Your watchlist.',
                           style: theme.textTheme.headlineLarge?.copyWith(
-                            fontSize: 34,
-                            height: 1.05,
-                            letterSpacing: -1.2,
+                            fontSize: 32,
+                            height: 1.08,
+                            letterSpacing: -1.1,
                             fontWeight: FontWeight.w800,
+                            color: xInk(context),
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
-                          'Your reminders and value watches, together.',
+                          'Live price monitors and reminders, quiet until triggered.',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: xInkSoft(context),
+                            height: 1.35,
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
+
+                        // Summary stat cards
                         Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+                          spacing: 10,
+                          runSpacing: 10,
                           children: [
-                            _summaryPill('Active', _count(AgentStatus.active),
-                                XColors.mint, XColors.mintDeep),
+                            _statCard(
+                              label: 'Active',
+                              count: _count(AgentStatus.active),
+                              dotColor: dark ? const Color(0xFF34D399) : XColors.mintDeep,
+                              lightTint: XColors.mint,
+                              darkTint: const Color(0xFF112922),
+                              lightFg: XColors.mintDeep,
+                              darkFg: const Color(0xFF6EE7B7),
+                            ),
+                            _statCard(
+                              label: 'Paused',
+                              count: _count(AgentStatus.paused),
+                              dotColor: dark ? const Color(0xFFFBBF24) : XColors.peachDeep,
+                              lightTint: XColors.peach,
+                              darkTint: const Color(0xFF2B2112),
+                              lightFg: XColors.peachDeep,
+                              darkFg: const Color(0xFFFCD34D),
+                            ),
+                            _statCard(
+                              label: 'Done',
+                              count: _count(AgentStatus.completed),
+                              dotColor: dark ? const Color(0xFF818CF8) : XColors.lavenderDeep,
+                              lightTint: XColors.lavender,
+                              darkTint: const Color(0xFF1E1F3A),
+                              lightFg: XColors.lavenderDeep,
+                              darkFg: const Color(0xFFC7D2FE),
+                            ),
                             if (needsSource > 0)
-                              _summaryPill(
-                                  'Needs source',
-                                  needsSource,
-                                  XColors.lemon,
-                                  XColors.lemonDeep),
-                            _summaryPill('Paused', _count(AgentStatus.paused),
-                                XColors.peach, XColors.peachDeep),
-                            _summaryPill(
-                                'Done',
-                                _count(AgentStatus.completed),
-                                XColors.lavender,
-                                XColors.lavenderDeep),
-                            if (_count(AgentStatus.failed) > 0)
-                              _summaryPill(
-                                  'Failed',
-                                  _count(AgentStatus.failed),
-                                  theme.colorScheme.errorContainer,
-                                  theme.colorScheme.onErrorContainer),
+                              _statCard(
+                                label: 'Needs source',
+                                count: needsSource,
+                                dotColor: dark ? const Color(0xFFFACC15) : XColors.lemonDeep,
+                                lightTint: XColors.lemon,
+                                darkTint: const Color(0xFF2B2610),
+                                lightFg: XColors.lemonDeep,
+                                darkFg: const Color(0xFFFDE047),
+                              ),
+                            if (failedCount > 0)
+                              _statCard(
+                                label: 'Failed',
+                                count: failedCount,
+                                dotColor: theme.colorScheme.error,
+                                lightTint: theme.colorScheme.errorContainer,
+                                darkTint: theme.colorScheme.errorContainer,
+                                lightFg: theme.colorScheme.onErrorContainer,
+                                darkFg: theme.colorScheme.onErrorContainer,
+                              ),
                           ],
                         ),
                         const SizedBox(height: 26),
+
+                        // Section header
                         Row(
                           children: [
                             Expanded(
                               child: xSectionLabel(
-                                  'Watching now', xMintOnCanvas(context)),
+                                'Watching now',
+                                xMintOnCanvas(context),
+                              ),
                             ),
-                            Text(
-                              '${_agents.length} total',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: xInkSoft(context),
+                            Flexible(
+                              child: Text(
+                                countSummary,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: xInkSoft(context),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
-                        if (_agents.isEmpty)
+                        const SizedBox(height: 12),
+
+                        // Empty state or cards
+                        if (visible.isEmpty)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 24, vertical: 32),
+                              horizontal: 24,
+                              vertical: 34,
+                            ),
                             decoration: BoxDecoration(
-                              color: XColors.lavender,
-                              borderRadius: BorderRadius.circular(32),
+                              color: xPanel(context),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: xBorder(context)),
                             ),
                             child: Column(
                               children: [
-                                const Icon(Icons.visibility_outlined,
-                                    size: 38, color: XColors.lavenderDeep),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'No agents yet.',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: XColors.ink,
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: xAccentSurface(
+                                      context,
+                                      XColors.mint,
+                                      const Color(0xFF112922),
+                                    ),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  child: Icon(
+                                    Icons.radar_rounded,
+                                    size: 28,
+                                    color: xMintOnCanvas(context),
                                   ),
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 16),
                                 Text(
-                                  'Start with a price to watch or a reminder. Tap + below to set it up.',
+                                  _agents.isEmpty
+                                      ? 'No agents yet.'
+                                      : 'All caught up.',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: xInk(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  _agents.isEmpty
+                                      ? 'Start with a price to watch or a reminder. Tap + below to set it up.'
+                                      : 'Completed watches moved to Activity history. Tap + below to add another.',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: XColors.inkSoft,
+                                    color: xInkSoft(context),
+                                    height: 1.4,
                                   ),
                                 ),
                               ],
                             ),
                           )
                         else
-                          ..._agents
-                              .where((a) => _staysOnWatchlist(a))
-                              .map(
+                          ...visible.map(
                             (a) => AgentCard(
                               agent: a,
                               onTap: () async {
@@ -347,6 +489,7 @@ class AgentCard extends StatelessWidget {
   final VoidCallback onHistory;
   final VoidCallback onPauseResume;
   const AgentCard({
+    super.key,
     required this.agent,
     required this.onTap,
     required this.onRunNow,
@@ -358,173 +501,254 @@ class AgentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final running = agent.status == AgentStatus.active;
-    final toggleable = running || agent.status == AgentStatus.paused;
+    final paused = agent.status == AgentStatus.paused;
+    final toggleable = running || paused;
     final isDark = xIsDark(context);
-    final pastel = XColors.pastelFor(agent.id ?? agent.title.hashCode);
-    // Approved dark-mode look: every card sits on a dark panel; light mode
-    // keeps pastel fills for running watches. In dark mode the accent is the
-    // light pastel so values and actions read on the panel.
-    final (bg, accent) = running
-        ? (isDark ? xPanel(context) : pastel.$1, isDark ? pastel.$1 : pastel.$2)
-        : agent.status == AgentStatus.paused
-            ? (xPanel(context), isDark ? XColors.peach : XColors.peachDeep)
-            : (xPanel(context), XColors.inkSoft);
-    // True only for a light-mode running card (dark text on pastel fill).
-    final onPastel = running && !isDark;
+    final seed = agent.id ?? agent.title.hashCode;
+    final pastel = XColors.pastelFor(seed);
+    final darkAccent = XColors.darkAccentFor(seed);
+
+    final Color stripeColor;
+    final Color badgeBg;
+    final Color badgeFg;
+    final Color valueColor;
+
+    if (running) {
+      stripeColor = isDark ? darkAccent.$2 : pastel.$2;
+      badgeBg = isDark ? darkAccent.$1 : pastel.$1;
+      badgeFg = isDark ? darkAccent.$2 : pastel.$2;
+      valueColor = isDark ? XColors.darkInk : XColors.ink;
+    } else if (paused) {
+      stripeColor = isDark ? const Color(0xFFFBBF24) : XColors.peachDeep;
+      badgeBg = isDark ? const Color(0xFF2B2112) : XColors.peach;
+      badgeFg = isDark ? const Color(0xFFFCD34D) : XColors.peachDeep;
+      valueColor = xInkSoft(context);
+    } else {
+      stripeColor = isDark ? XColors.darkBorder : const Color(0xFFCBD5E1);
+      badgeBg = xTrack(context);
+      badgeFg = xInkSoft(context);
+      valueColor = xInkSoft(context);
+    }
+
     final number = agent.currentValue;
+    final showPriceRow = agent.type == AgentType.valueWatch && number != null;
+    final double? gapRatio = _targetGapRatio(agent);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(32),
+        color: xPanel(context),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: xBorder(context)),
+        boxShadow: [
+          if (!isDark)
+            const BoxShadow(
+              color: Color(0x0A0F172A),
+              blurRadius: 12,
+              offset: Offset(0, 4),
+            ),
+        ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: LookoutPressFeedback(
         child: InkWell(
-          borderRadius: BorderRadius.circular(32),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isDark && running ? pastel.$2 : accent,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(
-                        agent.type == AgentType.reminder
-                            ? Icons.alarm_rounded
-                            : Icons.show_chart_rounded,
-                        size: 20,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        agent.displayName,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
-                          color: onPastel ? XColors.ink : xInk(context),
-                        ),
-                      ),
-                    ),
-                    if (toggleable)
-                      xSwitch(
-                        value: running,
-                        accent: accent,
-                        accentDark: pastel.$2,
-                        onChanged: (_) => onPauseResume(),
-                      )
-                    else
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: xTrack(context),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          agent.statusLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: xInkSoft(context),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  agent.targetLabel ??
-                      '${agent.typeLabel} · ${agent.conditionLabel}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: onPastel ? XColors.inkSoft : xInkSoft(context),
-                  ),
-                ),
-                if (agent.type == AgentType.valueWatch && number != null) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                // Crisp left signal bar
+                Container(width: 4, color: stripeColor),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        _fmtValue(number),
-                        style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          color: running
-                              ? accent
-                              : (isDark ? xInk(context) : XColors.inkSoft),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Top row: icon + title + switch/badge
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: badgeBg,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    agent.type == AgentType.reminder
+                                        ? Icons.alarm_rounded
+                                        : Icons.show_chart_rounded,
+                                    size: 19,
+                                    color: badgeFg,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        agent.displayName,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15.5,
+                                          height: 1.25,
+                                          letterSpacing: -0.2,
+                                          color: xInk(context),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: badgeBg.withValues(
+                                            alpha: running ? 1.0 : 0.75,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          agent.targetLabel ??
+                                              '${agent.typeLabel} · ${agent.conditionLabel}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: badgeFg,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                if (toggleable)
+                                  xSwitch(
+                                    value: running,
+                                    accent: pastel.$2,
+                                    accentDark: pastel.$2,
+                                    onChanged: (_) => onPauseResume(),
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: xTrack(context),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      agent.statusLabel,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: xInkSoft(context),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+
+                            // Value readout + proximity bar
+                            if (showPriceRow) ...[
+                              const SizedBox(height: 14),
+                              Text(
+                                _fmtValue(number),
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.9,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: valueColor,
+                                ),
+                              ),
+                              if (gapRatio != null) ...[
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: gapRatio,
+                                    minHeight: 5,
+                                    backgroundColor: xTrack(context),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      stripeColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (agent.lastCheckedAt != null) ...[
+                                const SizedBox(height: 7),
+                                Text(
+                                  'last checked ${_fmt(agent.lastCheckedAt!)}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: xInkSoft(context),
+                                  ),
+                                ),
+                              ],
+                            ] else if (agent.lastCheckedAt != null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                'Last checked ${_fmt(agent.lastCheckedAt!)}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: xInkSoft(context),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      if (agent.lastCheckedAt != null) ...[
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: Text(
-                              'last checked ${_fmt(agent.lastCheckedAt!)}',
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: onPastel ? XColors.inkSoft : xInkSoft(context),
-                              ),
-                            ),
-                          ),
+
+                      // Subtle hairline footer action row
+                      Divider(height: 1, color: xBorder(context)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
                         ),
-                      ],
+                        child: Wrap(
+                          spacing: 4,
+                          children: [
+                            TextButton.icon(
+                              onPressed: agent.status == AgentStatus.completed
+                                  ? null
+                                  : onRunNow,
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor:
+                                    running ? badgeFg : xInk(context),
+                                disabledForegroundColor: xInkSoft(context),
+                              ),
+                              icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                              label: const Text('Run now'),
+                            ),
+                            TextButton.icon(
+                              onPressed: onHistory,
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: xInkSoft(context),
+                              ),
+                              icon: const Icon(Icons.history_rounded, size: 16),
+                              label: const Text('History'),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ] else if (agent.lastCheckedAt != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Last checked ${_fmt(agent.lastCheckedAt!)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: XColors.inkSoft,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Wrap(
-                  children: [
-                    // Light-mode pastel cards use dark ink; dark-mode panel
-                    // cards use the accent (mint/peach pastel) so actions
-                    // read on the dark fill. Completed cards ghost Run now.
-                    TextButton(
-                      onPressed: agent.status == AgentStatus.completed
-                          ? null
-                          : onRunNow,
-                      style: TextButton.styleFrom(
-                        foregroundColor: onPastel
-                            ? XColors.ink
-                            : (toggleable ? accent : xInk(context)),
-                        disabledForegroundColor: onPastel
-                            ? XColors.inkSoft
-                            : xInkSoft(context),
-                      ),
-                      child: const Text('Run now'),
-                    ),
-                    TextButton(
-                      onPressed: onHistory,
-                      style: TextButton.styleFrom(
-                        foregroundColor: onPastel
-                            ? XColors.ink
-                            : isDark
-                                ? (toggleable
-                                    ? accent
-                                    : xMintOnCanvas(context))
-                                : XColors.ink,
-                      ),
-                      child: const Text('History'),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -532,6 +756,23 @@ class AgentCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Rough 0..1 proximity bar showing how close currentValue is to target.
+  static double? _targetGapRatio(Agent a) {
+    final cur = a.currentValue;
+    if (a.type != AgentType.valueWatch || cur == null || a.target <= 0 || cur <= 0) {
+      return null;
+    }
+    if (a.condition == WatchCondition.lessThan) {
+      if (cur <= a.target) return 1.0;
+      return (a.target / cur).clamp(0.08, 0.98);
+    }
+    if (a.condition == WatchCondition.greaterThan) {
+      if (cur >= a.target) return 1.0;
+      return (cur / a.target).clamp(0.08, 0.98);
+    }
+    return null;
   }
 
   /// Thousands-grouped, at most 2 decimals: 80199.0223364612 -> 80,199.02.

@@ -140,28 +140,100 @@ class _ActivityScreenState extends State<ActivityScreen> {
         );
       }
       return ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
-          const Text('Choose a task to see only its activity.'),
-          const SizedBox(height: 16),
-          for (final task in tasks)
-            Card(
-              child: LookoutPressFeedback(
-                child: ListTile(
-                  key: ValueKey('history-task-${task.id}'),
-                  title: Text(task.title),
-                  subtitle: Text(
-                    'Task #${task.id} · ${task.statusLabel} · created ${fmtHistoryTime(task.createdAt)}',
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14, left: 2),
+            child: Text(
+              'Choose a task to see only its activity.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: xInkSoft(context),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          ActivityScreen(repo: widget.repo, agentId: task.id!),
+            ),
+          ),
+          for (final task in tasks)
+            Builder(
+              builder: (context) {
+                final dark = xIsDark(context);
+                final active = task.status == AgentStatus.active;
+                final paused = task.status == AgentStatus.paused;
+                final completed = task.status == AgentStatus.completed;
+                final (tint, accent) = active
+                    ? (dark ? const Color(0xFF112922) : XColors.mint,
+                        dark ? const Color(0xFF34D399) : XColors.mintDeep)
+                    : paused
+                        ? (dark ? const Color(0xFF2B2112) : XColors.peach,
+                            dark ? const Color(0xFFFBBF24) : XColors.peachDeep)
+                        : completed
+                            ? (dark ? const Color(0xFF1E1F3A) : XColors.lavender,
+                                dark ? const Color(0xFF818CF8) : XColors.lavenderDeep)
+                            : (xTrack(context), xInkSoft(context));
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Material(
+                    color: xPanel(context),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(color: xBorder(context)),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: LookoutPressFeedback(
+                      child: ListTile(
+                        key: ValueKey('history-task-${task.id}'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: tint,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            task.type == AgentType.reminder
+                                ? Icons.alarm_rounded
+                                : Icons.show_chart_rounded,
+                            size: 19,
+                            color: accent,
+                          ),
+                        ),
+                        title: Text(
+                          task.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: xInk(context),
+                          ),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            'Task #${task.id} · ${task.statusLabel} · created ${fmtHistoryTime(task.createdAt)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: xInkSoft(context),
+                            ),
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: xInkSoft(context),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ActivityScreen(
+                              repo: widget.repo,
+                              agentId: task.id!,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
         ],
       );

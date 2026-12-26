@@ -1,25 +1,40 @@
 import 'package:flutter/material.dart';
 
-/// Lookout's Material 3 Expressive look: pastel rounded surfaces, pill
-/// chips, big toggles, a floating dock, and springy motion.
-/// Style recreated in-house; no third-party code.
+/// Lookout's crisp modern signal palette: cool porcelain light canvas,
+/// midnight slate dark mode, hairline surfaces, and high-contrast emerald,
+/// indigo, sapphire, amber, and gold accents.
 class XColors {
-  static const bg = Color(0xFFFAF7F2);
-  static const ink = Color(0xFF201A17);
-  static const inkSoft = Color(0xFF6F675F);
-  static const mint = Color(0xFFD8F0DC);
-  static const mintDeep = Color(0xFF1E6B3C);
-  static const lavender = Color(0xFFE9E2FB);
-  static const lavenderDeep = Color(0xFF5A3FA8);
-  static const peach = Color(0xFFFFE4CE);
-  static const peachDeep = Color(0xFF9A4A12);
-  static const sky = Color(0xFFD9EAFB);
-  static const skyDeep = Color(0xFF1D5A96);
-  static const lemon = Color(0xFFF7F0C8);
-  static const lemonDeep = Color(0xFF77680A);
+  // Light canvas & ink
+  static const bg = Color(0xFFF4F6F9);
+  static const ink = Color(0xFF0F172A);
+  static const inkSoft = Color(0xFF526075);
+
+  // Signal accent pairs (soft tint, deep readable accent)
+  static const mint = Color(0xFFDCFCE7);
+  static const mintDeep = Color(0xFF047857);
+  static const lavender = Color(0xFFE0E7FF);
+  static const lavenderDeep = Color(0xFF4338CA);
+  static const peach = Color(0xFFFEF3C7);
+  static const peachDeep = Color(0xFFB45309);
+  static const sky = Color(0xFFE0F2FE);
+  static const skyDeep = Color(0xFF0369A1);
+  static const lemon = Color(0xFFFEF9C3);
+  static const lemonDeep = Color(0xFFA16207);
   static const white = Colors.white;
 
-  /// Pastel pairs cycled across watch cards so the list stays colorful.
+  // Dark surfaces & accents
+  static const darkBg = Color(0xFF0B1017);
+  static const darkPanel = Color(0xFF131A24);
+  static const darkPanelAlt = Color(0xFF1B2432);
+  static const darkBorder = Color(0xFF232F40);
+  static const darkInk = Color(0xFFF1F5F9);
+  static const darkInkSoft = Color(0xFF94A3B8);
+
+  // Light borders & tracks
+  static const lightBorder = Color(0xFFE2E7EF);
+  static const lightTrack = Color(0xFFE8EDF4);
+
+  /// Accent pairs cycled across watch cards so watches stay visually distinct.
   static const List<(Color, Color)> cardPastels = [
     (mint, mintDeep),
     (lavender, lavenderDeep),
@@ -27,45 +42,57 @@ class XColors {
     (peach, peachDeep),
   ];
 
+  /// Brighter accents calibrated for dark panels.
+  static const List<(Color, Color)> cardDarkAccents = [
+    (Color(0xFF112922), Color(0xFF34D399)),
+    (Color(0xFF1E1F3A), Color(0xFF818CF8)),
+    (Color(0xFF0F2536), Color(0xFF38BDF8)),
+    (Color(0xFF2B2112), Color(0xFFFBBF24)),
+  ];
 
   static (Color, Color) pastelFor(int seed) =>
       cardPastels[seed.abs() % cardPastels.length];
+
+  static (Color, Color) darkAccentFor(int seed) =>
+      cardDarkAccents[seed.abs() % cardDarkAccents.length];
 }
 
-/// Theme-aware ink colors for text/icons sitting on the canvas or on
-/// panel surfaces (panels flip dark in dark mode; pastels never flip -
-/// text on pastel always uses XColors.ink / inkSoft / the deep accent).
 bool xIsDark(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark;
 
 Color xInk(BuildContext context) =>
-    xIsDark(context) ? const Color(0xFFF2EDE6) : XColors.ink;
+    xIsDark(context) ? XColors.darkInk : XColors.ink;
 
 Color xInkSoft(BuildContext context) =>
-    xIsDark(context) ? const Color(0xFFB4ABA0) : XColors.inkSoft;
+    xIsDark(context) ? XColors.darkInkSoft : XColors.inkSoft;
 
 Color xPanel(BuildContext context) =>
-    xIsDark(context) ? const Color(0xFF23201C) : XColors.white;
+    xIsDark(context) ? XColors.darkPanel : XColors.white;
+
+Color xPanelAlt(BuildContext context) =>
+    xIsDark(context) ? XColors.darkPanelAlt : const Color(0xFFF8FAFC);
+
+Color xBorder(BuildContext context) =>
+    xIsDark(context) ? XColors.darkBorder : XColors.lightBorder;
 
 Color xTrack(BuildContext context) =>
-    xIsDark(context) ? const Color(0xFF2A2521) : const Color(0xFFEDE8E0);
+    xIsDark(context) ? XColors.darkPanelAlt : XColors.lightTrack;
 
 Color xMintOnCanvas(BuildContext context) =>
-    xIsDark(context) ? const Color(0xFF8FD6A6) : XColors.mintDeep;
+    xIsDark(context) ? const Color(0xFF34D399) : XColors.mintDeep;
 
+Color xAccentSurface(BuildContext context, Color lightTint, Color darkTint) =>
+    xIsDark(context) ? darkTint : lightTint;
 
-/// The expressive switch style used on cards and toggle tiles.
+/// Crisp accent switch used across cards and toggle tiles.
 Widget xSwitch({
   required bool value,
   required Color accent,
   required ValueChanged<bool> onChanged,
-  // Dark-mode active track. A light pastel track with a white thumb reads
-  // washed out on a dark panel; the deep accent keeps on/off distinct, the
-  // same pairing light mode already uses.
   Color? accentDark,
 }) {
   return Transform.scale(
-    scale: 1.12,
+    scale: 1.05,
     child: Builder(
       builder: (context) => Switch(
         value: value,
@@ -75,24 +102,26 @@ Widget xSwitch({
             xIsDark(context) && accentDark != null ? accentDark : accent,
         inactiveThumbColor: xInkSoft(context),
         inactiveTrackColor: xTrack(context),
-        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackOutlineColor: WidgetStatePropertyAll(
+          value ? Colors.transparent : xBorder(context),
+        ),
       ),
     ),
   );
 }
 
-/// Small caps section label over a group of cards.
+/// Small uppercase section label with crisp tracking.
 Widget xSectionLabel(String text, Color color) => Text(
       text.toUpperCase(),
       style: TextStyle(
         fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.6,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.4,
         color: color,
       ),
     );
 
-/// Big rounded tile with an icon, label, subtitle and a large switch.
+/// Clean bordered card tile with leading icon badge, label, subtitle, and switch.
 class XToggleTile extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -115,52 +144,70 @@ class XToggleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+    final dark = xIsDark(context);
+    final activeBg = dark ? Color.alphaBlend(accent.withValues(alpha: 0.16), XColors.darkPanel) : bg.withValues(alpha: 0.65);
+    final activeBorder = dark ? accent.withValues(alpha: 0.45) : accent.withValues(alpha: 0.30);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: value ? bg : xPanel(context),
-        borderRadius: BorderRadius.circular(28),
+        color: value ? activeBg : xPanel(context),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: value ? activeBorder : xBorder(context)),
       ),
       child: Row(
         children: [
           AnimatedContainer(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutBack,
-            padding: const EdgeInsets.all(11),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: value ? accent : xTrack(context),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon,
-                size: 22, color: value ? Colors.white : xInkSoft(context)),
+            child: Icon(
+              icon,
+              size: 20,
+              color: value ? Colors.white : xInkSoft(context),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: value ? XColors.ink : xInk(context))),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: xInk(context),
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(subtitle,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        color: value ? XColors.inkSoft : xInkSoft(context))),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: xInkSoft(context),
+                  ),
+                ),
               ],
             ),
           ),
-          xSwitch(value: value, accent: accent, onChanged: onChanged),
+          xSwitch(
+            value: value,
+            accent: accent,
+            accentDark: accent,
+            onChanged: onChanged,
+          ),
         ],
       ),
     );
   }
 }
 
-/// Floating pill dock bottom navigation - detached, rounded, shadowed,
-/// with a springy selected-tab transition.
+/// Detached pill dock bottom navigation with hairline border and emerald + button.
 class XDock extends StatelessWidget {
   final int selected;
   final void Function(int index) onSelect;
@@ -175,40 +222,50 @@ class XDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = xIsDark(context);
     Widget item(int i, IconData icon, String label, String tooltip) {
       final sel = i == selected;
+      final activeBg = dark ? XColors.darkInk : XColors.ink;
+      final activeFg = dark ? XColors.ink : Colors.white;
       return Tooltip(
         message: tooltip,
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(999),
           onTap: () => onSelect(i),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutBack,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
-                horizontal: sel ? 16 : 10, vertical: 10),
+              horizontal: sel ? 12 : 10,
+              vertical: 10,
+            ),
             decoration: BoxDecoration(
-              color: sel ? xInk(context) : Colors.transparent,
-              borderRadius: BorderRadius.circular(24),
+              color: sel ? activeBg : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon,
-                    size: 22,
-                    color: sel
-                        ? (xIsDark(context)
-                            ? XColors.ink
-                            : Colors.white)
-                        : xInkSoft(context)),
+                Icon(
+                  icon,
+                  size: 20,
+                  color: sel ? activeFg : xInkSoft(context),
+                ),
                 if (sel) ...[
-                  const SizedBox(width: 8),
-                  Text(label,
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: xIsDark(context)
-                              ? XColors.ink
-                              : Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13)),
+                        color: activeFg,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -217,48 +274,68 @@ class XDock extends StatelessWidget {
       );
     }
 
-    // Bottom-dock labels stay legible but do not grow without bound when
-    // the system font scale is large.
-    final scaler = MediaQuery.textScalerOf(context)
-        .clamp(maxScaleFactor: 1.3);
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2);
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: scaler),
       child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        decoration: BoxDecoration(
-          color: xPanel(context),
-          borderRadius: BorderRadius.circular(36),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x22000000), blurRadius: 24, offset: Offset(0, 8)),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            item(0, Icons.visibility_rounded, 'Watches', 'Your watches'),
-            item(1, Icons.history_rounded, 'Activity', 'Task histories'),
-            Tooltip(
-              message: 'Create Agent',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(28),
-                onTap: onCreate,
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: const BoxDecoration(
-                    color: XColors.mintDeep,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.add_rounded,
-                      color: Colors.white, size: 26),
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF151D28) : Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: xBorder(context)),
+            boxShadow: [
+              BoxShadow(
+                color: dark
+                    ? const Color(0x66000000)
+                    : const Color(0x180F172A),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: item(0, Icons.radar_rounded, 'Watches', 'Your watches'),
+                    ),
+                    const SizedBox(width: 2),
+                    item(1, Icons.history_rounded, 'Activity', 'Task histories'),
+                  ],
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Create Agent',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onCreate,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: XColors.mintDeep,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

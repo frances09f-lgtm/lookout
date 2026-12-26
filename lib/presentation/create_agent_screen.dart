@@ -236,11 +236,11 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: [
               if (_mode == _EntryMode.boxes) ..._buildBoxes(theme, colors, p),
               if (_mode == _EntryMode.describe) ..._buildDescribe(theme, colors),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               if (p != null && p.outcome == ParseOutcome.needsV2)
                 Card(
                   color: colors.tertiaryContainer,
@@ -330,7 +330,13 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
                           runSpacing: 8,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Text('Check every'),
+                            Text(
+                              'Check every',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: xInk(context),
+                              ),
+                            ),
                             for (final d in _intervals)
                               LookoutPressFeedback(
                                 child: ActionChip(
@@ -339,21 +345,19 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
                                     fontWeight: FontWeight.w700,
                                     color: d == _interval
                                         ? Colors.white
-                                        : const Color(0xFF201A17),
+                                        : xInk(context),
                                   ),
                                   backgroundColor: d == _interval
-                                      ? const Color(0xFF201A17)
-                                      : (Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? Colors.white
-                                            : const Color(0xFFEFE9E1)),
-                                  // Visible border in every state: the
-                                  // unselected light chips floated on the
-                                  // card with no edge definition.
+                                      ? (xIsDark(context)
+                                          ? XColors.mintDeep
+                                          : XColors.ink)
+                                      : xPanelAlt(context),
                                   side: BorderSide(
                                     color: d == _interval
-                                        ? const Color(0xFF6E675F)
-                                        : const Color(0xFF8A8178),
+                                        ? (xIsDark(context)
+                                            ? const Color(0xFF34D399)
+                                            : XColors.ink)
+                                        : xBorder(context),
                                   ),
                                   onPressed: () =>
                                       setState(() => _interval = d),
@@ -361,7 +365,7 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         Text(
                           '5 and 10-minute checks are attempted while the '
                           'app is open. Exact-alarm permission enables '
@@ -370,6 +374,7 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
                           '15-minute interval.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
+                            height: 1.38,
                           ),
                         ),
                       ],
@@ -426,9 +431,7 @@ class _CreateAgentScreenState extends State<CreateAgentScreen> {
   List<Widget> _buildBoxes(ThemeData theme, ColorScheme colors, ParsedGoal? p) {
     final ready = p != null && p.outcome == ParseOutcome.ok;
     // Approved green primary CTA (mockup): deep green, white label.
-    final ctaGreen = theme.brightness == Brightness.dark
-        ? const Color(0xFF2E5B46)
-        : XColors.mintDeep;
+    const ctaGreen = XColors.mintDeep;
     return [
       Text(
         'Watch a price,\nin three boxes.',

@@ -10,9 +10,6 @@ import '../domain/activity.dart';
 import '../domain/time_format.dart';
 import 'expressive.dart';
 
-/// Groups activity entries (already filtered to one task) into cycles.
-/// Ids are monotonic in write order, so a cycle's lines read in the order
-/// they happened (list sort is not stable on equal times).
 List<HistoryCycle> groupHistoryCycles(List<ActivityEntry> items) {
   final byStamp = <int, List<ActivityEntry>>{};
   for (final e in items) {
@@ -28,7 +25,6 @@ List<HistoryCycle> groupHistoryCycles(List<ActivityEntry> items) {
 
 String fmtHistoryTime(DateTime t) => fmtAppTime(t);
 
-/// The honest outcome of one check cycle, derived only from what was logged.
 enum CycleState { updated, noResult, failed, notMet, met }
 
 class HistoryCycle {
@@ -39,13 +35,9 @@ class HistoryCycle {
 
   bool _has(String prefix) => entries.any((e) => e.message.startsWith(prefix));
 
-  /// The single entry written when the task is inserted. It is not an edit
-  /// and not a check, so it gets its own title and badge.
   bool get _isCreation =>
       entries.length == 1 && entries.first.message == 'Task created';
 
-  /// Lines only an actual check run writes. Their absence means the group
-  /// is an edit/save event, not a check - never render one as the other.
   static const _checkMarkers = [
     'Started check',
     'Fetched data',
@@ -64,9 +56,6 @@ class HistoryCycle {
     return CycleState.noResult;
   }
 
-  /// A check that started but never recorded any outcome, long enough ago
-  /// that it is not merely still running. Signals an interrupted check
-  /// (process killed mid-run) rather than an edit or a completed cycle.
   bool get looksInterrupted =>
       state == CycleState.noResult &&
       _has('Started check') &&
@@ -75,46 +64,52 @@ class HistoryCycle {
   String get title {
     if (_isCreation) return 'Task created';
     return switch (state) {
-    CycleState.updated => 'Task updated',
-    CycleState.failed => 'Unable to check',
-    CycleState.met => 'Condition met',
-    CycleState.notMet => 'Condition not met',
-    CycleState.noResult => 'Started check',
+      CycleState.updated => 'Task updated',
+      CycleState.failed => 'Unable to check',
+      CycleState.met => 'Condition met',
+      CycleState.notMet => 'Condition not met',
+      CycleState.noResult => 'Started check',
     };
   }
 
   String get badge {
     if (_isCreation) return 'Created';
     return switch (state) {
-    CycleState.updated => 'Saved',
-    CycleState.failed => 'Failed',
-    CycleState.met => 'Done',
-    CycleState.notMet => 'Not yet',
-    CycleState.noResult => 'No result',
+      CycleState.updated => 'Saved',
+      CycleState.failed => 'Failed',
+      CycleState.met => 'Done',
+      CycleState.notMet => 'Not yet',
+      CycleState.noResult => 'No result',
     };
   }
 
   (Color, Color) get colors => switch (state) {
-    CycleState.updated => (XColors.sky, XColors.skyDeep),
-    CycleState.failed => (XColors.peach, XColors.peachDeep),
-    CycleState.met => (XColors.mint, XColors.mintDeep),
-    CycleState.notMet => (XColors.sky, XColors.skyDeep),
-    CycleState.noResult => (XColors.lavender, XColors.lavenderDeep),
-  };
+        CycleState.updated => (XColors.sky, XColors.skyDeep),
+        CycleState.failed => (XColors.peach, XColors.peachDeep),
+        CycleState.met => (XColors.mint, XColors.mintDeep),
+        CycleState.notMet => (XColors.sky, XColors.skyDeep),
+        CycleState.noResult => (XColors.lavender, XColors.lavenderDeep),
+      };
+
+  (Color, Color) get darkColors => switch (state) {
+        CycleState.updated => (const Color(0xFF0F2536), const Color(0xFF38BDF8)),
+        CycleState.failed => (const Color(0xFF2B2112), const Color(0xFFFBBF24)),
+        CycleState.met => (const Color(0xFF112922), const Color(0xFF34D399)),
+        CycleState.notMet => (const Color(0xFF0F2536), const Color(0xFF38BDF8)),
+        CycleState.noResult => (const Color(0xFF1E1F3A), const Color(0xFF818CF8)),
+      };
 
   IconData get icon {
-    if (_isCreation) return Icons.add_circle_outline;
+    if (_isCreation) return Icons.add_circle_outline_rounded;
     return switch (state) {
-    CycleState.updated => Icons.edit_outlined,
-    CycleState.failed => Icons.warning_amber_rounded,
-    CycleState.met => Icons.check_circle_outline,
-    CycleState.notMet => Icons.check,
-    CycleState.noResult => Icons.bolt,
+      CycleState.updated => Icons.edit_outlined,
+      CycleState.failed => Icons.warning_amber_rounded,
+      CycleState.met => Icons.check_circle_outline_rounded,
+      CycleState.notMet => Icons.check_rounded,
+      CycleState.noResult => Icons.bolt_rounded,
     };
   }
 
-  /// Log lines shown inside the card. The state line itself is dropped (the
-  /// title and badge already say it); its detail is kept without the prefix.
   List<CycleStep> get steps {
     final out = <CycleStep>[];
     for (final e in entries) {
@@ -164,22 +159,21 @@ class CycleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (pastel, deep) = cycle.colors;
     final dark = xIsDark(context);
-    final nextColor = dark ? const Color(0xFF8FC3EE) : XColors.skyDeep;
-    final retryColor = dark ? const Color(0xFFF0B98A) : XColors.peachDeep;
+    final (tint, accent) = dark ? cycle.darkColors : cycle.colors;
+    final nextColor = dark ? const Color(0xFF38BDF8) : XColors.skyDeep;
+    final retryColor = dark ? const Color(0xFFFBBF24) : XColors.peachDeep;
     final isNoResult = cycle.state == CycleState.noResult;
-    final badgeBg = isNoResult
-        ? theme.colorScheme.surfaceContainerHighest
-        : pastel;
-    final badgeFg = isNoResult ? theme.colorScheme.onSurfaceVariant : deep;
+    final badgeBg = isNoResult ? xTrack(context) : tint;
+    final badgeFg = isNoResult ? xInkSoft(context) : accent;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 13),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
       decoration: BoxDecoration(
         color: xPanel(context),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: xBorder(context)),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,10 +184,10 @@ class CycleCard extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: pastel,
-                  borderRadius: BorderRadius.circular(11),
+                  color: tint,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(cycle.icon, size: 18, color: deep),
+                child: Icon(cycle.icon, size: 18, color: accent),
               ),
               const SizedBox(width: 11),
               Expanded(
@@ -204,13 +198,16 @@ class CycleCard extends StatelessWidget {
                       cycle.title,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2,
+                        color: xInk(context),
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       fmtHistoryTime(cycle.at),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: xInkSoft(context),
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -218,19 +215,19 @@ class CycleCard extends StatelessWidget {
               ),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
+                  horizontal: 9,
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: badgeBg,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   cycle.badge.toUpperCase(),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
+                    letterSpacing: 0.7,
                     color: badgeFg,
                   ),
                 ),
@@ -238,7 +235,7 @@ class CycleCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Divider(height: 1, color: theme.colorScheme.outlineVariant),
+          Divider(height: 1, color: xBorder(context)),
           const SizedBox(height: 9),
           for (final step in cycle.steps)
             Padding(
@@ -253,7 +250,12 @@ class CycleCard extends StatelessWidget {
                       height: 5,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: switch (step.kind) {
+                          CycleStepKind.value => accent,
+                          CycleStepKind.next => nextColor,
+                          CycleStepKind.retry => retryColor,
+                          CycleStepKind.normal => xInkSoft(context),
+                        },
                       ),
                     ),
                   ),
@@ -262,14 +264,13 @@ class CycleCard extends StatelessWidget {
                     child: Text(
                       step.text,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 13.5,
-                        height: 1.35,
+                        fontSize: 13,
+                        height: 1.38,
                         color: switch (step.kind) {
-                          CycleStepKind.value => theme.colorScheme.onSurface,
+                          CycleStepKind.value => xInk(context),
                           CycleStepKind.next => nextColor,
                           CycleStepKind.retry => retryColor,
-                          CycleStepKind.normal =>
-                            theme.colorScheme.onSurfaceVariant,
+                          CycleStepKind.normal => xInkSoft(context),
                         },
                         fontWeight: switch (step.kind) {
                           CycleStepKind.value => FontWeight.w600,

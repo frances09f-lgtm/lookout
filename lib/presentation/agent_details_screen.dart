@@ -379,88 +379,131 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                 Builder(
                   builder: (context) {
                     final running = a.status == AgentStatus.active;
-                    final (bg, accent) = running
-                        ? XColors.pastelFor(a.id ?? a.title.hashCode)
-                        : (xPanel(context), XColors.inkSoft);
+                    final paused = a.status == AgentStatus.paused;
+                    final dark = xIsDark(context);
+                    final seed = a.id ?? a.title.hashCode;
+                    final pastel = XColors.pastelFor(seed);
+                    final darkAccent = XColors.darkAccentFor(seed);
+                    final Color stripe = running
+                        ? (dark ? darkAccent.$2 : pastel.$2)
+                        : paused
+                            ? (dark ? const Color(0xFFFBBF24) : XColors.peachDeep)
+                            : (dark ? XColors.darkBorder : const Color(0xFFCBD5E1));
+                    final Color tint = running
+                        ? (dark ? darkAccent.$1 : pastel.$1)
+                        : paused
+                            ? (dark ? const Color(0xFF2B2112) : XColors.peach)
+                            : xTrack(context);
+                    final Color accent = running
+                        ? (dark ? darkAccent.$2 : pastel.$2)
+                        : paused
+                            ? (dark ? const Color(0xFFFCD34D) : XColors.peachDeep)
+                            : xInkSoft(context);
+
                     return Container(
-                      padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(36),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: running ? accent : xTrack(context),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: Text(
-                                    a.statusLabel,
-                                    overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: running
-                                        ? Colors.white
-                                        : xInkSoft(context),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.6,
-                                  ),
-                                ),
-                              ),
-                              ),
-                              const Spacer(),
-                              Icon(
-                                a.type == AgentType.reminder
-                                    ? Icons.alarm_rounded
-                                    : Icons.show_chart_rounded,
-                                color: accent,
-                              ),
-                            ],
-                          ),
-                          if (a.type == AgentType.valueWatch &&
-                              a.currentValue != null) ...[
-                            const SizedBox(height: 16),
-                            Text(
-                              a.currentValue! == a.currentValue!.roundToDouble()
-                                  ? '${a.currentValue!.toInt()}'
-                                  : '${a.currentValue}',
-                              style: TextStyle(
-                                fontSize: 52,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -2,
-                                height: 1,
-                                color: running ? accent : xInkSoft(context),
-                              ),
+                        color: xPanel(context),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: xBorder(context)),
+                        boxShadow: [
+                          if (!dark)
+                            const BoxShadow(
+                              color: Color(0x0A0F172A),
+                              blurRadius: 14,
+                              offset: Offset(0, 4),
                             ),
-                          ] else
-                            const SizedBox(height: 12),
-                          const SizedBox(height: 6),
-                          Text(
-                            a.conditionLabel,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  color: running ? XColors.ink : xInk(context),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(height: 4, color: stripe),
+                          Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: tint,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          a.statusLabel,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: accent,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: tint,
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        a.type == AgentType.reminder
+                                            ? Icons.alarm_rounded
+                                            : Icons.show_chart_rounded,
+                                        size: 20,
+                                        color: accent,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            a.typeLabel,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                    color: running
-                                        ? XColors.inkSoft
-                                      : xInkSoft(context),
+                                if (a.type == AgentType.valueWatch &&
+                                    a.currentValue != null) ...[
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    a.currentValue! ==
+                                            a.currentValue!.roundToDouble()
+                                        ? '${a.currentValue!.toInt()}'
+                                        : '${a.currentValue}',
+                                    style: TextStyle(
+                                      fontSize: 48,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -1.8,
+                                      height: 1,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: running ? xInk(context) : xInkSoft(context),
+                                    ),
+                                  ),
+                                ] else
+                                  const SizedBox(height: 12),
+                                const SizedBox(height: 8),
+                                Text(
+                                  a.conditionLabel,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: xInk(context),
+                                      ),
                                 ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  a.typeLabel,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: xInkSoft(context)),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -480,6 +523,12 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                   children: [
                     Expanded(
                       child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
+                        ),
                         onPressed: () async {
                           final messenger = ScaffoldMessenger.of(context);
                           final r = await widget.checker.checkAgent(a);
@@ -496,13 +545,22 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                           );
                           _refresh();
                         },
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Run now'),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Run now'),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
+                        ),
                         onPressed: () async {
                           await widget.repo.updateAgent(
                             a.copyWith(
@@ -515,11 +573,15 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                         },
                         icon: Icon(
                           a.status == AgentStatus.paused
-                              ? Icons.play_circle
-                              : Icons.pause_circle,
+                              ? Icons.play_circle_outline_rounded
+                              : Icons.pause_circle_outline_rounded,
+                          size: 18,
                         ),
-                        label: Text(
-                          a.status == AgentStatus.paused ? 'Resume' : 'Pause',
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            a.status == AgentStatus.paused ? 'Resume' : 'Pause',
+                          ),
                         ),
                       ),
                     ),
@@ -640,21 +702,23 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                         ChoiceChip(
                           label: Text(_intervalChipLabel(d)),
                           selected: d == _selectedInterval,
+                          checkmarkColor: Colors.white,
                           labelStyle: TextStyle(
                             fontWeight: FontWeight.w700,
                             color: d == _selectedInterval
                                 ? Colors.white
-                                : const Color(0xFF201A17),
+                                : xInk(context),
                           ),
-                          backgroundColor:
-                              Theme.of(context).brightness == Brightness.dark
-                                  ? Colors.white
-                                  : const Color(0xFFEFE9E1),
-                          selectedColor: const Color(0xFF201A17),
+                          backgroundColor: xPanelAlt(context),
+                          selectedColor: xIsDark(context)
+                              ? XColors.mintDeep
+                              : XColors.ink,
                           side: BorderSide(
                             color: d == _selectedInterval
-                                ? const Color(0xFF6E675F)
-                                : const Color(0xFF8A8178),
+                                ? (xIsDark(context)
+                                    ? const Color(0xFF34D399)
+                                    : XColors.ink)
+                                : xBorder(context),
                           ),
                           onSelected: (_) =>
                               setState(() => _selectedInterval = d),
@@ -786,10 +850,10 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   FilledButton.icon(
                     onPressed: _findSource,
-                    icon: const Icon(Icons.search),
+                    icon: const Icon(Icons.search_rounded),
                     label: Text(
                       a.isUnsupportedTicketWatch
                           ? 'View ticket-check limits'
@@ -798,24 +862,30 @@ class _AgentDetailsScreenState extends State<AgentDetailsScreen> {
                           : 'Find a different source',
                     ),
                   ),
-                  if (!a.isTextWatch && !a.isUnsupportedTicketWatch)
+                  if (!a.isTextWatch && !a.isUnsupportedTicketWatch) ...[
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _updateValue,
-                      icon: const Icon(Icons.edit),
+                      icon: const Icon(Icons.edit_rounded),
                       label: const Text('Update current value'),
                     ),
-                  if (!a.isTextWatch)
+                  ],
+                  if (!a.isTextWatch) ...[
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _editTarget,
-                      icon: const Icon(Icons.adjust),
+                      icon: const Icon(Icons.adjust_rounded),
                       label: const Text('Edit target'),
                     ),
-                  if (!a.isTextWatch && !a.isUnsupportedTicketWatch)
+                  ],
+                  if (!a.isTextWatch && !a.isUnsupportedTicketWatch) ...[
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _setSourcePage,
-                      icon: const Icon(Icons.link),
+                      icon: const Icon(Icons.link_rounded),
                       label: const Text('Set source page'),
                     ),
+                  ],
                 ],
                 const SizedBox(height: 16),
                 const SizedBox(height: 8),

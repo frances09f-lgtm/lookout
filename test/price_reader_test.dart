@@ -193,8 +193,16 @@ void main() {
     PriceReader.debugPlainReader = (url) async =>
         FetchOutcome.found(180, 'BookMyShow ticket prices: CLUB ₹180');
 
+    final tomorrow = DateTime.now()
+        .toUtc()
+        .add(const Duration(hours: 5, minutes: 30, days: 1));
+    final dateCode =
+        '${tomorrow.year.toString().padLeft(4, '0')}'
+        '${tomorrow.month.toString().padLeft(2, '0')}'
+        '${tomorrow.day.toString().padLeft(2, '0')}';
+
     final outcome = await PriceReader.fetchValue(
-      'https://in.bookmyshow.com/movies/ichalkaranji/seat-layout/ET00507738/frts/33328/20261226',
+      'https://in.bookmyshow.com/movies/ichalkaranji/seat-layout/ET00507738/frts/33328/$dateCode',
     );
 
     expect(browserCalls, 0);

@@ -293,18 +293,36 @@ class _SourceReviewScreenState extends State<SourceReviewScreen> {
             ),
             for (final item in _result!.candidates)
               Card(
+                margin: const EdgeInsets.only(bottom: 10),
                 color: _selected == item ? c.primaryContainer : null,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: _selected == item
+                        ? c.primary
+                        : c.outlineVariant,
+                    width: _selected == item ? 1.6 : 1,
+                  ),
+                ),
                 child: LookoutPressFeedback(
                   child: ListTile(
-                    title: Text(item.product),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    title: Text(
+                      item.product,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     subtitle: Text(
                       '${item.readingLabel}\n${item.url}\nRead ${item.checkedAt.toLocal()}',
                     ),
                     isThreeLine: true,
                     trailing: Icon(
                       _selected == item
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: _selected == item ? c.primary : c.outline,
                     ),
                     onTap: () => setState(() => _selected = item),
                   ),

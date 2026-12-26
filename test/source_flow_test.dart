@@ -218,6 +218,11 @@ void main() {
       await visibleTap(t, find.text('Use this source'));
       expect(await repo.allAgents(), isEmpty);
       expect(find.text('Reviewed source'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.widgetWithText(FilledButton, 'Create Agent'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await visibleTap(t, find.widgetWithText(FilledButton, 'Create Agent'));
       final a = (await repo.allAgents()).single;
       expect(a.sourceUrl, 'https://shop.example.com/product');

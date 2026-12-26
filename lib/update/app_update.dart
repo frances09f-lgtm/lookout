@@ -462,21 +462,52 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    const dim = Color(0xFF8A93A6);
-    // The panel below is hardcoded dark in both app themes, so text on it
-    // must be hardcoded light; theme text colors are dark in light mode.
-    const light = Color(0xFFF2F4F8);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final panel = dark ? const Color(0xFF131A24) : Colors.white;
+    final panelAlt = dark ? const Color(0xFF1B2432) : const Color(0xFFF4F6F9);
+    final border = dark ? const Color(0xFF232F40) : const Color(0xFFE2E7EF);
+    final ink = dark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+    final dim = dark ? const Color(0xFF94A3B8) : const Color(0xFF526075);
+    const emerald = Color(0xFF047857);
     final v = widget.info.version;
     final progress = total != null && total! > 0
         ? (received / total!).clamp(0.0, 1.0)
         : null;
     return AlertDialog(
-      backgroundColor: const Color(0xFF151A24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text(
-        'Software Update',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: light, fontWeight: FontWeight.w600),
+      backgroundColor: panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: border),
+      ),
+      title: Column(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xFF112922) : const Color(0xFFDCFCE7),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              Icons.system_update_alt_rounded,
+              color: dark ? const Color(0xFF34D399) : emerald,
+              size: 22,
+            ),
+          ),
+          Text(
+            'Software Update',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: ink,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ],
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -491,28 +522,42 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 _Phase.installing => 'Opening installer...',
                 _Phase.error => 'Update failed',
               },
-              style: const TextStyle(color: dim, fontSize: 13),
+              style: TextStyle(
+                color: dim,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           if (phase == _Phase.downloading) ...[
-            const SizedBox(height: 12),
-            LinearProgressIndicator(value: progress),
-            const SizedBox(height: 4),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 6,
+                backgroundColor: panelAlt,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  dark ? const Color(0xFF34D399) : emerald,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
             Text(
               total != null
                   ? '${(received / 1e6).toStringAsFixed(1)} / ${(total! / 1e6).toStringAsFixed(1)} MB'
                   : '${(received / 1e6).toStringAsFixed(1)} MB',
-              style: const TextStyle(color: dim, fontSize: 11),
+              style: TextStyle(color: dim, fontSize: 11.5),
             ),
           ],
           if (phase == _Phase.needsPermission)
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
               child: Text(
                 'Android asks once: allow this app to install updates. '
                 'On the next screen, turn on "Allow from this source", '
                 'then come back and tap Update again.',
-                style: TextStyle(fontSize: 13, color: dim),
+                style: TextStyle(fontSize: 13, color: dim, height: 1.4),
               ),
             ),
           if (phase == _Phase.error)
@@ -520,27 +565,36 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               padding: const EdgeInsets.only(top: 12),
               child: Text(
                 error ?? 'Something went wrong.',
-                style: const TextStyle(color: Color(0xFFE0654F), fontSize: 12),
+                style: TextStyle(color: colors.error, fontSize: 12.5),
               ),
             ),
           if (widget.info.notes.isNotEmpty &&
               phase != _Phase.needsPermission) ...[
-            const SizedBox(height: 12),
-            const Text(
+            const SizedBox(height: 14),
+            Text(
               "What's new",
               style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: light,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: ink,
               ),
             ),
             const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 180),
-              child: SingleChildScrollView(
-                child: Text(
-                  widget.info.notes,
-                  style: const TextStyle(fontSize: 12, color: dim),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: panelAlt,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: border),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 180),
+                child: SingleChildScrollView(
+                  child: Text(
+                    widget.info.notes,
+                    style: TextStyle(fontSize: 12.5, color: dim, height: 1.4),
+                  ),
                 ),
               ),
             ),
@@ -558,8 +612,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           FilledButton(
             onPressed: _start,
             style: FilledButton.styleFrom(
-              backgroundColor: light,
-              foregroundColor: const Color(0xFF151A24),
+              backgroundColor: emerald,
+              foregroundColor: Colors.white,
             ),
             child: const Text('Update'),
           ),
