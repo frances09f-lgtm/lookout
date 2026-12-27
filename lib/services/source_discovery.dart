@@ -4,6 +4,7 @@ import 'dart:io';
 import 'page_fetch.dart';
 
 import 'package:html/parser.dart' as html;
+import 'package:lookout_webreader/lookout_webreader.dart';
 
 import '../domain/agent.dart';
 import '../domain/parser.dart';
@@ -303,21 +304,63 @@ class DiscoveryTaskParser {
   static String _normal(String value) =>
       value.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
+  static String _canonicalWords(String v) =>
+      _normal(v).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+  /// Collapse known spaced brand words like "one plus" -> "oneplus" before
+  /// checking variant suffix markers like "plus", so a spaced brand never
+  /// falsely unlocks a "Plus" model variant.
+  static String _normalizeBrandSpelling(String canonicalWords) => canonicalWords
+      .replaceAll(RegExp(r'\bone plus\b'), 'oneplus')
+      .replaceAll(RegExp(r'\bmac book\b'), 'macbook')
+      .replaceAll(RegExp(r'\bair pods\b'), 'airpods')
+      .replaceAll(RegExp(r'\bthink pad\b'), 'thinkpad')
+      .replaceAll(RegExp(r'\bplay station\b'), 'playstation')
+      .replaceAll(RegExp(r'\bi phone\b'), 'iphone');
+
   /// Identity for a freshly fetched merchant page read as visible text.
   /// Real retailer titles always carry descriptors ("Wireless
   /// Noise-Canceling Headphones (Black) | Vijay Sales"), so the exact
   /// equality the structured ld+json path keeps can never match a real
-  /// page. Here the full model phrase must appear contiguously and no
-  /// accessory/variant/used marker may be present; the page still has to
-  /// prove stock, country and a single dominant current price afterwards.
+  /// page. Here the full model phrase must appear contiguously (tolerating
+  /// harmless brand/model spacing like "One Plus" vs "OnePlus" or "CE 6" vs
+  /// "CE6") and no accessory/variant/used marker may be present; the page
+  /// still has to prove stock, country and a single dominant current price.
   static bool visibleIdentityMatches(String name, DiscoverySpec spec) {
     if (identityMatches(name, spec)) return true;
     if (spec.storageGb > 0) return false; // the pinned path already said no
-    String canonical(String v) =>
-        _normal(v).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-    final cName = canonical(name);
-    final cModel = canonical(spec.model);
-    if (!' $cName '.contains(' $cModel ')) return false;
+    final cName = _normalizeBrandSpelling(_canonicalWords(name));
+    final cModel = _normalizeBrandSpelling(_canonicalWords(spec.model));
+    final exactPhrase = ' $cName '.contains(' $cModel ');
+    bool compactPhrase = false;
+    if (!exactPhrase) {
+      final compactName = cName.replaceAll(' ', '');
+      final compactModel = cModel.replaceAll(' ', '');
+      if (compactModel.length >= 4) {
+        // Require a word boundary before/after the compact phrase (checking
+        // against digits/letters so "ce6" never matches "ce60" or "xm5" -> "xm50").
+        final rx = RegExp(
+          '(?<![a-z0-9])${RegExp.escape(compactModel)}(?![a-z0-9])',
+        );
+        if (rx.hasMatch(compactName)) {
+          compactPhrase = true;
+        } else {
+          // Match when every word matches after collapsing pairs like "ce 6" -> "ce6"
+          // in order inside the tokenized title.
+          final spacedCompact = RegExp(
+            r'\b' +
+                cModel
+                    .split(' ')
+                    .where((t) => t.isNotEmpty)
+                    .map(RegExp.escape)
+                    .join(r'\s*') +
+                r'\b',
+          );
+          compactPhrase = spacedCompact.hasMatch(cName);
+        }
+      }
+    }
+    if (!exactPhrase && !compactPhrase) return false;
     final modelTokens = cModel.split(' ').where((t) => t.isNotEmpty).toSet();
     final nameTokens = cName.split(' ').where((t) => t.isNotEmpty).toSet();
     const markers = [
@@ -376,29 +419,27 @@ class DiscoveryTaskParser {
       return false;
     }
     if (!RegExp(r'\biphone\b', caseSensitive: false).hasMatch(spec.model)) {
-      String canonical(String v) =>
-          _normal(v).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+      final cName = _normalizeBrandSpelling(_canonicalWords(name));
+      final cModel = _normalizeBrandSpelling(_canonicalWords(spec.model));
       // Without a pinned storage size, keep the exact-equality rule: extra
       // words in a descriptive retailer title leave the exact product
       // unverified, so it goes to review instead of counting as a source.
       if (spec.storageGb <= 0) {
-        return canonical(name) == canonical(spec.model);
+        return cName == cModel;
       }
-      // With storage pinned by the task, every model token must appear (pages
-      // add "Galaxy", "5G", RAM, colour) and the name must show that exact
-      // size, but a page naming a different variant
-      // (Ultra/FE/Plus/Edge/Pro/Max/Mini) or an accessory/used listing the
-      // task did not ask for is a different product. Bare subset matching
-      // without these guards is unsafe (S25 vs S25 Ultra).
-      final modelTokens = canonical(spec.model)
-          .split(' ')
-          .where((t) => t.isNotEmpty)
-          .toSet();
-      final nameTokens = canonical(name)
-          .split(' ')
-          .where((t) => t.isNotEmpty)
-          .toSet();
-      if (!nameTokens.containsAll(modelTokens)) return false;
+      final modelTokens = cModel.split(' ').where((t) => t.isNotEmpty).toSet();
+      final nameTokens = cName.split(' ').where((t) => t.isNotEmpty).toSet();
+      final allTokensMatch = nameTokens.containsAll(modelTokens);
+      final compactModelMatch = RegExp(
+        r'\b' +
+            cModel
+                .split(' ')
+                .where((t) => t.isNotEmpty)
+                .map(RegExp.escape)
+                .join(r'\s*') +
+            r'\b',
+      ).hasMatch(cName);
+      if (!allTokensMatch && !compactModelMatch) return false;
       const markers = [
         'ultra',
         'plus',
@@ -683,9 +724,31 @@ class SourceCandidateValidator {
     }
     // No parseable Product structured data: try the visible merchant offer.
     if (products.isEmpty) return validateVisibleOffer(spec, page, now: now);
-    // Reject carousels/listings even when one card happens to match.
-    if (products.length != 1) return null;
-    final p = products.single;
+    double? parseOfferPrice(Map offer) {
+      final raw =
+          offer['price'] ??
+          (offer['priceSpecification'] is Map
+              ? (offer['priceSpecification'] as Map)['price']
+              : null);
+      final cleaned = raw?.toString().replaceAll(',', '').trim() ?? '';
+      final parsed = double.tryParse(cleaned);
+      return parsed != null && parsed.isFinite && parsed > 0 ? parsed : null;
+    }
+
+    // Some merchants emit duplicate Product blocks where one holds only image
+    // metadata or empty prices (e.g. JioMart). Filter to blocks that actually
+    // declare a positive price; fall back to visible HTML if none do, and
+    // still reject carousels with multiple priced products.
+    final pricedProducts = products.where((node) {
+      final rawOffers = node['offers'];
+      final list = rawOffers is List ? rawOffers : [rawOffers];
+      return list.any((o) => o is Map && parseOfferPrice(o) != null);
+    }).toList();
+    if (pricedProducts.isEmpty) {
+      return validateVisibleOffer(spec, page, now: now);
+    }
+    if (pricedProducts.length != 1) return null;
+    final p = pricedProducts.single;
     final name = p['name']?.toString() ?? '';
     if (!DiscoveryTaskParser.identityMatches(name, spec) &&
         !(spec.storageGb == 0 &&
@@ -710,10 +773,14 @@ class SourceCandidateValidator {
     final o = offers.single as Map;
     final rawProductUrl = p['url']?.toString() ?? '';
     final productUrl = Uri.tryParse(rawProductUrl);
+    final bool hasVerifiedSelfLink =
+        productUrl != null &&
+        productUrl.hasScheme &&
+        productUrl.host == page.finalUrl.host &&
+        productUrl.path == page.finalUrl.path;
     if (productUrl != null && productUrl.hasScheme) {
       // A self-link must point at this exact page.
-      if (productUrl.host != page.finalUrl.host ||
-          productUrl.path != page.finalUrl.path) {
+      if (!hasVerifiedSelfLink) {
         return null;
       }
     } else if (_sellerDomain(o) == null) {
@@ -721,7 +788,8 @@ class SourceCandidateValidator {
       // page's own offer when the offer explicitly names a seller domain.
       return null;
     }
-    if (o['@type'] != 'Offer' || o['priceCurrency'] != spec.currency) {
+    final offerCurrency = o['priceCurrency']?.toString().toUpperCase();
+    if (o['@type'] != 'Offer' || offerCurrency != spec.currency.toUpperCase()) {
       return null;
     }
     final availability = o['availability']?.toString() ?? '';
@@ -738,20 +806,22 @@ class SourceCandidateValidator {
         condition != 'NewCondition') {
       return null;
     }
-    final price = double.tryParse(o['price']?.toString() ?? '');
-    if (price == null || !price.isFinite || price <= 0) return null;
+    final price = parseOfferPrice(o);
+    if (price == null) return null;
     // A region cannot be established by currency alone. The offer must
     // explicitly anchor the requested country (ISO code supplied by UI):
-    // either eligibleRegion names it, or the named seller operates on that
-    // country's own ccTLD storefront (amazon.in is an India offer; amazon.com
-    // in INR would prove nothing).
+    // either eligibleRegion names it, or the named seller (or the page itself
+    // when it carries a verified self-link) operates on that country's own
+    // ccTLD storefront.
     final region = o['eligibleRegion'];
     final regionCode = region is Map
         ? region['name']?.toString()
         : region?.toString();
     final sellerHost = _sellerDomain(o);
+    final anchorHost =
+        sellerHost ?? (hasVerifiedSelfLink ? page.finalUrl.host : null);
     if (regionCode?.toUpperCase() != spec.country.toUpperCase() &&
-        !_onCountryTld(sellerHost, spec.country)) {
+        !_onCountryTld(anchorHost, spec.country)) {
       return null;
     }
     final pageDomain = registrableDomain(page.finalUrl.host);
@@ -885,7 +955,7 @@ class SourceCandidateValidator {
     }
     if (spec.colour != null &&
         !RegExp(
-          '\\b\${RegExp.escape(spec.colour!)}\\b',
+          '\\b${RegExp.escape(spec.colour!)}\\b',
           caseSensitive: false,
         ).hasMatch(title)) {
       return null;
@@ -985,6 +1055,149 @@ class SourceCandidateValidator {
       url: page.finalUrl,
       product: title.isNotEmpty ? title : h1,
       price: best.key,
+      currency: spec.currency,
+      country: spec.country,
+      checkedAt: now ?? discoveryClock(),
+      visibleOffer: true,
+    );
+  }
+
+  /// Validates a rendered WebView read produced by `assets/js/price_extract.js`.
+  /// Enforces the same product identity, colour, currency, country, and
+  /// out-of-stock guards as [validateVisibleOffer] while allowing JS-rendered
+  /// storefronts (OnePlus, JioMart, Croma, Flipkart, Amazon) whose prices are
+  /// not present in static HTML.
+  static SourceCandidate? validateBrowserRead(
+    DiscoverySpec spec,
+    PageRead page, {
+    DateTime? now,
+  }) {
+    if (spec.kind != 'productPrice' ||
+        page.blocked ||
+        page.outOfStock ||
+        !page.hasPrice) {
+      return null;
+    }
+    final finalUrl = Uri.tryParse(page.finalUrl ?? '');
+    if (finalUrl == null || !publicHttps(finalUrl)) return null;
+    final status = page.httpStatus;
+    if (status != null && status != 200) return null;
+    if (page.currency?.toUpperCase() != spec.currency.toUpperCase()) {
+      return null;
+    }
+    String title = (page.title ?? '').trim();
+    String h1 = '';
+    bool hasOwnCheckout = false;
+    bool countrySignalled = false;
+    if (page.html != null && page.html!.isNotEmpty) {
+      final doc = html.parse(page.html!);
+      doc
+          .querySelectorAll(
+            'script, style, noscript, template, [hidden], [aria-hidden="true"]',
+          )
+          .forEach((e) => e.remove());
+      if (title.isEmpty) {
+        title = doc.querySelector('title')?.text.trim() ?? '';
+      }
+      h1 = doc.querySelector('h1')?.text.trim() ?? '';
+      final low = (doc.body?.text ?? '').toLowerCase();
+      final ctaText = RegExp(
+        r'^(add to (cart|bag|basket)|buy now)\b',
+        caseSensitive: false,
+      );
+      for (final el in doc.querySelectorAll('button, a')) {
+        final t = el.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (!ctaText.hasMatch(t)) continue;
+        final attrs = el.attributes;
+        if (attrs.containsKey('disabled') ||
+            attrs['aria-disabled'] == 'true' ||
+            RegExp(r'\b(d-none|disabled|hidden)\b')
+                .hasMatch(attrs['class'] ?? '')) {
+          continue;
+        }
+        final href = attrs['href'];
+        if (href != null && href.isNotEmpty) {
+          final target = Uri.tryParse(href);
+          if (target != null &&
+              target.hasAuthority &&
+              registrableDomain(target.host) !=
+                  registrableDomain(finalUrl.host)) {
+            continue;
+          }
+        }
+        hasOwnCheckout = true;
+        break;
+      }
+      final countryName = _countryNames[spec.country]?.toLowerCase();
+      final namedOnPage =
+          countryName != null &&
+          RegExp(
+            '\\b${RegExp.escape(countryName)}\\b',
+            caseSensitive: false,
+          ).hasMatch('${title.toLowerCase()} $low');
+      final deliveryPin = RegExp(
+        '(deliver|shipping|dispatch|estimat|enter|check)[^\\.]{0,45}pin ?code|pin ?code[^\\.]{0,45}(deliver|shipping|dispatch|check)',
+        caseSensitive: false,
+      ).hasMatch(low);
+      countrySignalled =
+          countryName != null &&
+          (RegExp(
+                '(ship|deliver|store|storefront|sold|serv)[^\\.]{0,45}\\b${RegExp.escape(countryName)}\\b',
+                caseSensitive: false,
+              ).hasMatch(low) ||
+              (namedOnPage && deliveryPin));
+      // Explicit pre-order / sold-out / currently unavailable markers still block.
+      if (low.contains('currently unavailable') ||
+          low.contains('preorder') ||
+          low.contains('pre-order') ||
+          low.contains('backorder') ||
+          low.contains('back order') ||
+          (!hasOwnCheckout &&
+              (low.contains('out of stock') ||
+                  low.contains('sold out') ||
+                  low.contains('notify me')))) {
+        return null;
+      }
+    }
+    final regionOk =
+        _onCountryTld(finalUrl.host, spec.country) ||
+        (_countryExclusiveCurrencies[spec.currency.toUpperCase()] ==
+                spec.country &&
+            hasOwnCheckout &&
+            countrySignalled);
+    if (!regionOk) return null;
+    if (!DiscoveryTaskParser.visibleIdentityMatches(title, spec) &&
+        (h1.isEmpty || !DiscoveryTaskParser.visibleIdentityMatches(h1, spec))) {
+      return null;
+    }
+    final chosenName = h1.isNotEmpty &&
+            DiscoveryTaskParser.visibleIdentityMatches(h1, spec)
+        ? h1
+        : title;
+    if (spec.colour != null &&
+        !RegExp(
+          '\\b${RegExp.escape(spec.colour!)}\\b',
+          caseSensitive: false,
+        ).hasMatch('$title $h1')) {
+      return null;
+    }
+    if (spec.reviewedProduct != null &&
+        DiscoveryTaskParser._normal(chosenName) !=
+            DiscoveryTaskParser._normal(spec.reviewedProduct!) &&
+        DiscoveryTaskParser._normal(title) !=
+            DiscoveryTaskParser._normal(spec.reviewedProduct!)) {
+      return null;
+    }
+    if (!hasOwnCheckout &&
+        page.html != null &&
+        page.html!.isNotEmpty &&
+        !page.html!.toLowerCase().contains('in stock')) {
+      return null;
+    }
+    return SourceCandidate(
+      url: finalUrl,
+      product: chosenName.isNotEmpty ? chosenName : spec.model,
+      price: page.price!,
       currency: spec.currency,
       country: spec.country,
       checkedAt: now ?? discoveryClock(),
@@ -1837,13 +2050,159 @@ String unpinnedNoHitIssue(
   return 'Checked $tried of $found search results for “${spec.model}”: ${parts.join(', and ')}. Paste the product page link to check it directly. No watch was started.';
 }
 
+/// Known major retail domains per shopping country used to steer product
+/// searches away from news/review blogs and toward real merchant pages.
+const Map<String, List<String>> _kCountryShoppingDomains = {
+  'IN': [
+    'amazon.in',
+    'flipkart.com',
+    'croma.com',
+    'reliancedigital.in',
+    'vijaysales.com',
+    'tatacliq.com',
+    'jiomart.com',
+    'snapdeal.com',
+    'myntra.com',
+    'ajio.com',
+    'oneplus.in',
+    'samsung.com',
+    'apple.com',
+    'boat-lifestyle.com',
+    'mi.com',
+    'realme.com',
+  ],
+  'US': [
+    'amazon.com',
+    'bestbuy.com',
+    'walmart.com',
+    'target.com',
+    'apple.com',
+    'samsung.com',
+    'sony.com',
+    'bhphotovideo.com',
+    'newegg.com',
+  ],
+  'GB': [
+    'amazon.co.uk',
+    'currys.co.uk',
+    'argos.co.uk',
+    'johnlewis.com',
+    'apple.com',
+  ],
+  'CA': ['amazon.ca', 'bestbuy.ca', 'walmart.ca', 'apple.com'],
+  'AU': ['amazon.com.au', 'jbhifi.com.au', 'apple.com'],
+};
+
+bool _isLikelyMarketQuote(DiscoverySpec spec) {
+  if (spec.storageGb > 0 || spec.colour != null) return false;
+  final m = spec.model.toLowerCase();
+  if (RegExp(
+    r'\b(bitcoin|btc|ethereum|eth|solana|sol|ripple|xrp|dogecoin|gold|silver|platinum|crude|oil|brent|forex|nifty|sensex|nasdaq|s&p)\b',
+  ).hasMatch(m)) {
+    return true;
+  }
+  return RegExp(
+    r'\b(usd|inr|eur|gbp|aed|aud|cad)\b.*\b(usd|inr|eur|gbp|aed|aud|cad)\b',
+  ).hasMatch(m);
+}
+
+bool _isNonProductUrl(Uri url) {
+  final host = url.host.toLowerCase();
+  final path = url.path.toLowerCase();
+  final full = url.toString().toLowerCase();
+  const nonShopHosts = [
+    'livemint.com',
+    'indiatoday.in',
+    'gadgetsnow.indiatimes.com',
+    'timesofindia.indiatimes.com',
+    'mashable.com',
+    'digit.in',
+    'gadgets360.com',
+    'fonearena.com',
+    'gsmarena.com',
+    '91mobiles.com',
+    'smartprix.com',
+    'mymobileindia.com',
+    'gadgetbridge.com',
+    'techoper.com',
+    'olx.in',
+    'youtube.com',
+    'reddit.com',
+    'quora.com',
+    'wikipedia.org',
+  ];
+  if (nonShopHosts.any((h) => host == h || host.endsWith('.$h'))) return true;
+  if (host.startsWith('support.')) return true;
+  if (path.endsWith('.oembed') ||
+      path == '/s' ||
+      path.startsWith('/s/') ||
+      path == '/search' ||
+      path.startsWith('/search/') ||
+      path.contains('/unboxed/') ||
+      path.contains('/blog/') ||
+      path.contains('/blogs/') ||
+      path.contains('/news/') ||
+      path.contains('/articleshow/') ||
+      path.contains('/collection/') ||
+      path.contains('/amp/') ||
+      path.startsWith('/l/')) {
+    return true;
+  }
+  if ((path == '/s' || path.startsWith('/s')) && url.queryParameters.containsKey('k')) {
+    return true;
+  }
+  if (url.queryParameters.containsKey('q') && path.contains('search')) {
+    return true;
+  }
+  if (full.contains('/items/q-')) return true;
+  return false;
+}
+
+bool _isLikelyProductPath(Uri url) {
+  final path = url.path.toLowerCase();
+  return path.contains('/dp/') ||
+      path.contains('/p/') ||
+      path.contains('/p-') ||
+      path.contains('/product/') ||
+      path.contains('/products/') ||
+      path.contains('/prn/') ||
+      path.contains('/itm') ||
+      path.contains('/buy');
+}
+
+String _dedupUrlKey(Uri url) {
+  final host = url.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
+  // Collapse Amazon ref= paths onto the canonical ASIN URL so duplicate
+  // search results don't crowd out other retailers.
+  final dpMatch = RegExp(r'/dp/([A-Z0-9]{10})', caseSensitive: false)
+      .firstMatch(url.path);
+  if (dpMatch != null) return '$host/dp/${dpMatch.group(1)!.toUpperCase()}';
+  final path = url.path.replaceAll(RegExp(r'/+$'), '');
+  final keepParams = <String, String>{};
+  for (final e in url.queryParameters.entries) {
+    final k = e.key.toLowerCase();
+    if (k == 'pid' || k == 'lid' || k == 'sku' || k == 'variant') {
+      keepParams[k] = e.value;
+    }
+  }
+  if (keepParams.isEmpty) return '$host$path';
+  final sorted = keepParams.keys.toList()..sort();
+  return '$host$path?${sorted.map((k) => '$k=${keepParams[k]}').join('&')}';
+}
+
 class SourceDiscoveryService {
   final SourceSearchProvider searchProvider;
   final DiscoveryPageReader pageReader;
+
+  /// Optional WebView fallback reader (production sets [BrowserPageReader.read]).
+  /// Stored privately so external `implements SourceDiscoveryService` stubs
+  /// in tests stay source-compatible.
+  final Future<PageRead?> Function(String url)? _browserFallback;
   const SourceDiscoveryService({
     required this.searchProvider,
     required this.pageReader,
-  });
+    Future<PageRead?> Function(String url)? browserFallback,
+  }) : _browserFallback = browserFallback;
 
   /// Fresh strict read before returning a source to the creation/resolution flow.
   /// A changed price/page requires a new review, not silent substitution.
@@ -1856,19 +2215,52 @@ class SourceDiscoveryService {
     final age = time.difference(selected.checkedAt);
     if (age.isNegative || age > const Duration(minutes: 5)) return null;
     try {
-      final page = await pageReader
-          .read(selected.url)
-          .timeout(const Duration(seconds: 8));
-      if (page.finalUrl != selected.url) return null;
-      final fresh = selected.readableQuote
-          ? SourceCandidateValidator.validateReadableQuote(
+      SourceCandidate? fresh;
+      try {
+        final page = await pageReader
+            .read(selected.url)
+            .timeout(const Duration(seconds: 8));
+        if (page.finalUrl == selected.url) {
+          fresh = selected.readableQuote
+              ? SourceCandidateValidator.validateReadableQuote(
+                  spec,
+                  page,
+                  now: time,
+                )
+              : selected.marketQuote
+              ? SourceCandidateValidator.validateQuote(spec, page, now: time)
+              : SourceCandidateValidator.validate(spec, page, now: time);
+        }
+      } catch (_) {
+        /* Plain HTTP read failed or blocked; allow WebView fallback below. */
+      }
+      if (fresh == null &&
+          _browserFallback != null &&
+          !spec.isText &&
+          !selected.marketQuote &&
+          !selected.readableQuote) {
+        final read = await _browserFallback(selected.url.toString())
+            .timeout(const Duration(seconds: 18));
+        if (read != null) {
+          final finalUrl =
+              Uri.tryParse(read.finalUrl ?? selected.url.toString()) ??
+              selected.url;
+          if (finalUrl == selected.url) {
+            if (read.html != null && read.html!.isNotEmpty) {
+              fresh = SourceCandidateValidator.validate(
+                spec,
+                ProductPage(finalUrl, read.httpStatus ?? 200, read.html!),
+                now: time,
+              );
+            }
+            fresh ??= SourceCandidateValidator.validateBrowserRead(
               spec,
-              page,
+              read,
               now: time,
-            )
-          : selected.marketQuote
-          ? SourceCandidateValidator.validateQuote(spec, page, now: time)
-          : SourceCandidateValidator.validate(spec, page, now: time);
+            );
+          }
+        }
+      }
       if (fresh == null ||
           fresh.product != selected.product ||
           (!selected.marketQuote && fresh.price != selected.price) ||
@@ -1886,18 +2278,26 @@ class SourceDiscoveryService {
     try {
       final links = await searchProvider
           .search(spec)
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 16));
       final hits = <SourceCandidate>[];
       final review = <ReviewOnlySource>[];
       final seen = <String>{};
-      final candidates = links
+      final rawCandidates = links
           .where(
             (link) =>
                 SourceCandidateValidator.publicHttps(link.url) &&
-                seen.add(link.url.toString()),
+                seen.add(_dedupUrlKey(link.url)),
           )
-          .take(8)
           .toList();
+      // Prioritize likely merchant product pages over search/article pages.
+      rawCandidates.sort((a, b) {
+        final scoreA = (_isNonProductUrl(a.url) ? -10 : 0) +
+            (_isLikelyProductPath(a.url) ? 5 : 0);
+        final scoreB = (_isNonProductUrl(b.url) ? -10 : 0) +
+            (_isLikelyProductPath(b.url) ? 5 : 0);
+        return scoreB.compareTo(scoreA);
+      });
+      final candidates = rawCandidates.take(8).toList();
       final pages = await Future.wait(
         candidates.map((link) async {
           try {
@@ -1910,10 +2310,16 @@ class SourceDiscoveryService {
           }
         }),
       );
-      final unreadable = pages
+      var unreadable = pages
           .where((p) => p == null || p.status != 200 || p.body.isEmpty)
           .length;
-      for (final page in pages.whereType<ProductPage>()) {
+      final retryWithBrowser = <Uri>[];
+      for (var i = 0; i < candidates.length; i++) {
+        final page = pages[i];
+        if (page == null) {
+          retryWithBrowser.add(candidates[i].url);
+          continue;
+        }
         final match = SourceCandidateValidator.validate(spec, page);
         if (match != null && !hits.any((h) => h.url == match.url)) {
           hits.add(match);
@@ -1929,6 +2335,61 @@ class SourceDiscoveryService {
             if (lead != null && !review.any((h) => h.url == lead.url)) {
               review.add(lead);
             }
+            if (!_isNonProductUrl(candidates[i].url)) {
+              retryWithBrowser.add(candidates[i].url);
+            }
+          }
+        }
+      }
+      // Pass 2 (bounded, sequential): JS-rendered / bot-walled storefronts
+      // (Amazon, Flipkart, OnePlus, JioMart, Croma) often fail plain HTTP.
+      // Read up to 4 top product pages in a real WebView when Pass 1 found no
+      // verified candidate.
+      if (hits.isEmpty &&
+          _browserFallback != null &&
+          !spec.isText &&
+          !_isLikelyMarketQuote(spec)) {
+        final toRetry = retryWithBrowser.take(4).toList();
+        for (final url in toRetry) {
+          try {
+            final read = await _browserFallback(url.toString())
+                .timeout(const Duration(seconds: 18));
+            if (read == null) continue;
+            final finalUrl =
+                Uri.tryParse(read.finalUrl ?? url.toString()) ?? url;
+            SourceCandidate? match;
+            if (read.html != null && read.html!.isNotEmpty) {
+              final rendered = ProductPage(
+                finalUrl,
+                read.httpStatus ?? 200,
+                read.html!,
+              );
+              match = SourceCandidateValidator.validate(spec, rendered);
+              if (match == null && !read.blocked && !read.outOfStock) {
+                match = SourceCandidateValidator.validateBrowserRead(
+                  spec,
+                  read,
+                );
+              }
+              if (match == null) {
+                final lead = SourceCandidateValidator.reviewOnly(
+                  spec,
+                  rendered,
+                );
+                if (lead != null && !review.any((h) => h.url == lead.url)) {
+                  review.add(lead);
+                }
+              }
+            } else {
+              match = SourceCandidateValidator.validateBrowserRead(spec, read);
+            }
+            final found = match;
+            if (found != null && !hits.any((h) => h.url == found.url)) {
+              hits.add(found);
+              break;
+            }
+          } catch (_) {
+            /* WebView read timed out or failed; try next product link */
           }
         }
       }
@@ -2020,8 +2481,12 @@ class SourceDiscoveryService {
 /// no credentials or subscriptions. Rate limits are surfaced, not bypassed.
 class TavilyKeylessSearch implements SourceSearchProvider {
   const TavilyKeylessSearch();
-  @override
-  Future<List<SearchPage>> search(DiscoverySpec spec) async {
+
+  Future<List<SearchPage>> _runQuery(
+    String query, {
+    List<String>? includeDomains,
+    int maxResults = 8,
+  }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.postUrl(
@@ -2030,13 +2495,14 @@ class TavilyKeylessSearch implements SourceSearchProvider {
       request.followRedirects = false;
       request.headers.contentType = ContentType.json;
       request.headers.set('X-Tavily-Access-Mode', 'keyless');
-      request.write(
-        jsonEncode({
-          'query': spec.query,
-          'max_results': 8,
-          'search_depth': 'basic',
-        }),
-      );
+      final payload = <String, Object?>{
+        'query': query,
+        'max_results': maxResults,
+        'search_depth': 'basic',
+        if (includeDomains != null && includeDomains.isNotEmpty)
+          'include_domains': includeDomains,
+      };
+      request.write(jsonEncode(payload));
       final response = await request.close().timeout(
         const Duration(seconds: 10),
       );
@@ -2063,16 +2529,59 @@ class TavilyKeylessSearch implements SourceSearchProvider {
       final results = data['results'] as List? ?? [];
       return results
           .whereType<Map>()
-          .map(
-            (row) => SearchPage(
-              Uri.parse(row['url'] as String),
-              row['title']?.toString() ?? '',
-            ),
-          )
+          .map((row) {
+            final uri = Uri.tryParse(row['url']?.toString() ?? '');
+            if (uri == null) return null;
+            return SearchPage(uri, row['title']?.toString() ?? '');
+          })
+          .whereType<SearchPage>()
           .toList();
     } finally {
       client.close(force: true);
     }
+  }
+
+  @override
+  Future<List<SearchPage>> search(DiscoverySpec spec) async {
+    final domains = !spec.isText && !_isLikelyMarketQuote(spec)
+        ? _kCountryShoppingDomains[spec.country.toUpperCase()]
+        : null;
+    if (domains == null) {
+      return _runQuery(spec.query);
+    }
+    // Steering shopping queries to major retailers avoids filling all 8 slots
+    // with news/spec/review articles (e.g. "price INR" queries).
+    final productQuery = [
+      spec.model,
+      if (spec.colour != null) spec.colour!,
+      if (spec.storageGb > 0) '${spec.storageGb}GB',
+    ].join(' ');
+    final storeResults = await _runQuery(
+      productQuery,
+      includeDomains: domains,
+      maxResults: 10,
+    );
+    final seen = <String>{};
+    final merged = <SearchPage>[];
+    for (final page in storeResults) {
+      if (_isNonProductUrl(page.url)) continue;
+      if (seen.add(_dedupUrlKey(page.url))) merged.add(page);
+    }
+    // Top up with a general query if retailer search found fewer than 4
+    // distinct product URLs (e.g. niche brands or direct D2C stores).
+    if (merged.length < 4) {
+      try {
+        final broad = await _runQuery(spec.query, maxResults: 8);
+        for (final page in broad) {
+          if (_isNonProductUrl(page.url)) continue;
+          if (seen.add(_dedupUrlKey(page.url))) merged.add(page);
+        }
+      } catch (_) {
+        // Keep whatever retailer results succeeded.
+      }
+    }
+    // Never discard everything if every URL tripped the non-product filter.
+    return merged.isNotEmpty ? merged : storeResults;
   }
 }
 
@@ -2183,6 +2692,7 @@ class _RawPage {
 SourceDiscoveryService defaultSourceDiscovery() => const SourceDiscoveryService(
   searchProvider: TavilyKeylessSearch(),
   pageReader: HttpDiscoveryPageReader(),
+  browserFallback: BrowserPageReader.read,
 );
 
 class ReviewedSource {
@@ -2227,20 +2737,56 @@ class DiscoveredSourceReader {
       );
     }
     final url = Uri.parse(agent.sourceUrl!);
-    final readers = <DiscoveryPageReader>[
-      reader ?? const BrowserDiscoveryPageReader(),
-      if (reader == null) const HttpDiscoveryPageReader(),
-    ];
-    FetchOutcome? failure;
-    for (final pageReader in readers) {
-      final outcome = await _readOnce(spec, url, pageReader);
-      if (outcome.ok) return outcome;
-      failure ??= outcome;
+    if (reader != null) {
+      return _readOnce(spec, url, reader);
     }
-    return failure ??
-        FetchOutcome.failed(
-          'The reviewed source could not be read; no current evidence was verified',
-        );
+    // Production path: try the real WebView first (so JS-rendered and
+    // bot-walled stores keep working on background checks), validating both
+    // the rendered HTML and price_extract.js output, then plain HTTP.
+    try {
+      final read = await BrowserPageReader.read(url.toString())
+          .timeout(const Duration(seconds: 25));
+      if (read != null) {
+        final finalUrl = Uri.tryParse(read.finalUrl ?? url.toString()) ?? url;
+        if (finalUrl != url) {
+          return FetchOutcome.failed(
+            'The saved source address changed; review it again',
+          );
+        }
+        SourceCandidate? value;
+        if (read.html != null && read.html!.isNotEmpty) {
+          final page = ProductPage(
+            finalUrl,
+            read.httpStatus ?? 200,
+            read.html!,
+          );
+          value = spec.readableQuote
+              ? SourceCandidateValidator.validateReadableQuote(spec, page)
+              : spec.marketQuote
+              ? SourceCandidateValidator.validateQuote(spec, page)
+              : SourceCandidateValidator.validate(spec, page);
+          value ??=
+              SourceCandidateValidator.validate(spec, page) ??
+              SourceCandidateValidator.validateQuote(spec, page) ??
+              SourceCandidateValidator.validateReadableQuote(spec, page);
+        }
+        if (value == null && !spec.marketQuote && !spec.readableQuote) {
+          value = SourceCandidateValidator.validateBrowserRead(spec, read);
+        }
+        if (value != null) {
+          return FetchOutcome.found(
+            value.price,
+            spec.isText
+                ? '${value.readingLabel}: “${spec.phrase}” on ${value.url.host}; this page only'
+                : '${value.product}: ${value.currency} ${value.price} on ${value.url.host}',
+            method: 'Reviewed source page read',
+          );
+        }
+      }
+    } catch (_) {
+      /* Fall back to plain HTTP read below. */
+    }
+    return _readOnce(spec, url, const HttpDiscoveryPageReader());
   }
 
   static Future<FetchOutcome> _readOnce(
@@ -2257,9 +2803,6 @@ class DiscoveredSourceReader {
           'The saved source address changed; review it again',
         );
       }
-      // The readable tier returns null whenever a stricter validation passes,
-      // so this order never relaxes a page; the fallback chain covers sources
-      // saved before the routing flags were persisted.
       var value = spec.readableQuote
           ? SourceCandidateValidator.validateReadableQuote(spec, page)
           : spec.marketQuote

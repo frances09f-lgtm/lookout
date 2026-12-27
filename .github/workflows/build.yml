@@ -151,19 +151,18 @@ jobs:
         run: |
           APP_VERSION=$(grep '^version:' pubspec.yaml | sed -E 's/version: ([0-9.]+).*/\1/')
           cat > /tmp/RELEASE_NOTES.md <<'NOTES'
-          # Lookout 1.1.27 - Redesigned UI
+          # Lookout 1.1.28 - Find a source fixes for all products
 
-          ## What's new
-          - New **cool porcelain (light)** and **midnight slate (dark)** visual theme with crisp hairline-bordered cards and emerald, indigo, sapphire, amber, and gold signal accents.
-          - Redesigned **Home / Watchlist**: clean brand header, structured summary stat cards, left status accent bars on watch cards, tabular price readouts with target-proximity bars, and clearer watchlist counts.
-          - Redesigned **Agent Details**: dark/light-consistent hero card with top accent stripe, tabular price display, refined status badge, and cohesive interval chips.
-          - Redesigned **Create Agent**: dark-mode-native interval chips with visible borders and stronger emerald primary CTA.
-          - Redesigned **Activity & History**: updated task chooser cards and cycle cards with dark-mode-calibrated accents.
-          - Restyled **Software Update** dialog to match both light and dark app themes.
-          - Refreshed **Boot / Error** screens and **Source Review** candidate cards.
+          ## Fixed
+          - **Retailer-targeted search**: `Find a source` now searches major shopping stores in your selected country (Amazon, Flipkart, Croma, Reliance Digital, Vijay Sales, Tata CLiQ, JioMart, OnePlus, Samsung, Apple, boAt, Mi, Realme, and more for India; matching retailers for US/GB/CA/AU) instead of returning only news articles and spec blogs.
+          - **WebView fallback for JS/bot-walled stores**: `Find a source`, activation revalidation, and background checks now read JS-rendered product pages in Lookout's real Android WebView when plain HTTP is blocked or missing prices (bounded sequential fallback, up to 4 top product pages).
+          - **Spaced brand & model matching**: Names like `"One Plus Nord Ce 6"` now match `"OnePlus Nord CE6"` and `"OnePlus Nord CE 6 5G"` (and similarly `"Mac Book"`, `"Air Pods"`, `"Think Pad"`, etc.) while keeping strict variant/accessory rejection intact (skins, cases, Lite/Pro/Plus/Ultra/Max/ANC editions are still rejected).
+          - **Real-world JSON-LD handling**: Ignores duplicate unpriced `Product` blocks (e.g. JioMart), parses comma-formatted prices and `priceSpecification.price`, matches currency case-insensitively, and verifies ccTLD from a page's own matching self-link when `offeredBy` is omitted.
+          - **Colour filter bug**: Fixed an escaped regex bug in `validateVisibleOffer` that rejected products when a colour was named in the task.
+          - **URL deduplication & filtering**: Strips tracking params (`ref=`, `pd_rd_*`, etc.) so duplicate links don't crowd out other stores, and filters out search-result pages, blogs, news, and AMP pages.
 
           ## Unchanged
-          - Same package ID (`com.ambi.lookout`) and signing certificate, so updates install cleanly over previous versions.
-          - Background checking, WebView price extraction, notifications, and stored watch history are unchanged.
+          - Same package ID (`com.ambi.lookout`) and signing certificate, so updates install directly over `1.1.27`.
+          - All strict identity, stock, country, currency, and tracker safety checks remain active.
           NOTES
-          gh release create "v${APP_VERSION}" "build/app/outputs/flutter-apk/Lookout.apk" --target "$GITHUB_SHA" --title "Lookout ${APP_VERSION} - Redesigned UI" --notes-file /tmp/RELEASE_NOTES.md --latest
+          gh release create "v${APP_VERSION}" "build/app/outputs/flutter-apk/Lookout.apk" --target "$GITHUB_SHA" --title "Lookout ${APP_VERSION} - Find a source fixes for all products" --notes-file /tmp/RELEASE_NOTES.md --latest
