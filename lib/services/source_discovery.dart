@@ -2482,11 +2482,99 @@ class SourceDiscoveryService {
 class TavilyKeylessSearch implements SourceSearchProvider {
   const TavilyKeylessSearch();
 
+  static const Duration cacheTtl = Duration(minutes: 10);
+  static const int _maxCacheEntries = 30;
+  static final Map<String, ({DateTime at, List<SearchPage> pages})> _cache = {};
+  static DateTime? _rateLimitedUntil;
+
+  /// Clears in-memory search cache and cooldown (used by unit tests).
+  static void resetCacheAndCooldown() {
+    _cache.clear();
+    _rateLimitedUntil = null;
+  }
+
+  /// Reads the retry delay in seconds from the HTTP `Retry-After` header or
+  /// Tavily's JSON `error.retry_after_seconds` field.
+  static int? parseRetryAfterSeconds({String? headerValue, String? body}) {
+    if (headerValue != null) {
+      final parsed = int.tryParse(headerValue.trim());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    if (body != null && body.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['error'] is Map) {
+          final raw = (decoded['error'] as Map)['retry_after_seconds'];
+          if (raw is num && raw > 0) return raw.ceil();
+          if (raw is String) {
+            final parsed = int.tryParse(raw.trim());
+            if (parsed != null && parsed > 0) return parsed;
+          }
+        }
+      } catch (_) {
+        // Ignore malformed error body.
+      }
+    }
+    return null;
+  }
+
+  static String formatWaitDuration(int seconds) {
+    if (seconds < 60) {
+      return 'about $seconds ${seconds == 1 ? 'second' : 'seconds'}';
+    }
+    final minutes = (seconds / 60).ceil();
+    return 'about $minutes ${minutes == 1 ? 'minute' : 'minutes'}';
+  }
+
+  static String rateLimitedMessage(int? retryAfterSeconds) {
+    if (retryAfterSeconds == null || retryAfterSeconds <= 0) {
+      return 'Free source search is temporarily rate-limited. Try later, or paste a product page link directly. No watch was started.';
+    }
+    return 'Free source search is temporarily rate-limited. Try again in ${formatWaitDuration(retryAfterSeconds)}, or paste a product page link directly. No watch was started.';
+  }
+
+  static String _cacheKey(String query, List<String>? includeDomains) {
+    final normQuery = query.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final dom = includeDomains == null || includeDomains.isEmpty
+        ? ''
+        : (List<String>.from(includeDomains)..sort()).join(',');
+    return '$normQuery|$dom';
+  }
+
+  static List<SearchPage>? _getCached(String key, DateTime now) {
+    final entry = _cache[key];
+    if (entry == null) return null;
+    if (now.difference(entry.at) > cacheTtl) {
+      _cache.remove(key);
+      return null;
+    }
+    return entry.pages;
+  }
+
+  static void _putCached(String key, List<SearchPage> pages, DateTime now) {
+    if (pages.isEmpty) return;
+    if (_cache.length >= _maxCacheEntries && !_cache.containsKey(key)) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[key] = (at: now, pages: List.unmodifiable(pages));
+  }
+
   Future<List<SearchPage>> _runQuery(
     String query, {
     List<String>? includeDomains,
-    int maxResults = 8,
+    int maxResults = 10,
   }) async {
+    final now = discoveryClock();
+    final key = _cacheKey(query, includeDomains);
+    final cached = _getCached(key, now);
+    if (cached != null) return cached;
+
+    final limitedUntil = _rateLimitedUntil;
+    if (limitedUntil != null && now.isBefore(limitedUntil)) {
+      final remaining = limitedUntil.difference(now).inSeconds.clamp(1, 3600);
+      throw DiscoveryUnavailable(rateLimitedMessage(remaining));
+    }
+
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final request = await client.postUrl(
@@ -2507,9 +2595,28 @@ class TavilyKeylessSearch implements SourceSearchProvider {
         const Duration(seconds: 10),
       );
       if (response.statusCode == 429) {
-        throw const DiscoveryUnavailable(
-          'Free source search is temporarily rate-limited. Try later; no watch was started.',
+        final retryHeader = response.headers.value('retry-after');
+        String? bodyText;
+        try {
+          final errBytes = <int>[];
+          await for (final chunk in response) {
+            errBytes.addAll(chunk);
+            if (errBytes.length > 4096) break;
+          }
+          bodyText = utf8.decode(errBytes, allowMalformed: true);
+        } catch (_) {
+          bodyText = null;
+        }
+        final waitSeconds = parseRetryAfterSeconds(
+          headerValue: retryHeader,
+          body: bodyText,
         );
+        if (waitSeconds != null) {
+          _rateLimitedUntil = now.add(
+            Duration(seconds: waitSeconds.clamp(1, 3600)),
+          );
+        }
+        throw DiscoveryUnavailable(rateLimitedMessage(waitSeconds));
       }
       if (response.statusCode != 200) {
         throw const DiscoveryUnavailable(
@@ -2527,7 +2634,7 @@ class TavilyKeylessSearch implements SourceSearchProvider {
       }
       final data = jsonDecode(utf8.decode(bytes)) as Map;
       final results = data['results'] as List? ?? [];
-      return results
+      final pages = results
           .whereType<Map>()
           .map((row) {
             final uri = Uri.tryParse(row['url']?.toString() ?? '');
@@ -2536,6 +2643,9 @@ class TavilyKeylessSearch implements SourceSearchProvider {
           })
           .whereType<SearchPage>()
           .toList();
+      _rateLimitedUntil = null;
+      _putCached(key, pages, now);
+      return pages;
     } finally {
       client.close(force: true);
     }
@@ -2547,10 +2657,10 @@ class TavilyKeylessSearch implements SourceSearchProvider {
         ? _kCountryShoppingDomains[spec.country.toUpperCase()]
         : null;
     if (domains == null) {
-      return _runQuery(spec.query);
+      return _runQuery(spec.query, maxResults: 8);
     }
-    // Steering shopping queries to major retailers avoids filling all 8 slots
-    // with news/spec/review articles (e.g. "price INR" queries).
+    // Strictly one Tavily request per search to preserve the keyless IP quota.
+    // Steering to major retailers avoids filling slots with news/review blogs.
     final productQuery = [
       spec.model,
       if (spec.colour != null) spec.colour!,
@@ -2562,26 +2672,13 @@ class TavilyKeylessSearch implements SourceSearchProvider {
       maxResults: 10,
     );
     final seen = <String>{};
-    final merged = <SearchPage>[];
+    final filtered = <SearchPage>[];
     for (final page in storeResults) {
       if (_isNonProductUrl(page.url)) continue;
-      if (seen.add(_dedupUrlKey(page.url))) merged.add(page);
-    }
-    // Top up with a general query if retailer search found fewer than 4
-    // distinct product URLs (e.g. niche brands or direct D2C stores).
-    if (merged.length < 4) {
-      try {
-        final broad = await _runQuery(spec.query, maxResults: 8);
-        for (final page in broad) {
-          if (_isNonProductUrl(page.url)) continue;
-          if (seen.add(_dedupUrlKey(page.url))) merged.add(page);
-        }
-      } catch (_) {
-        // Keep whatever retailer results succeeded.
-      }
+      if (seen.add(_dedupUrlKey(page.url))) filtered.add(page);
     }
     // Never discard everything if every URL tripped the non-product filter.
-    return merged.isNotEmpty ? merged : storeResults;
+    return filtered.isNotEmpty ? filtered : storeResults;
   }
 }
 

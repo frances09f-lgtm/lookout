@@ -263,4 +263,42 @@ void main() {
       expect(requested.any((u) => u.contains('flipkart.com')), isTrue);
     });
   });
+
+  group('Tavily rate-limit handling', () {
+    test('parses Retry-After header first, then retry_after_seconds JSON field', () {
+      expect(
+        TavilyKeylessSearch.parseRetryAfterSeconds(
+          headerValue: '600',
+          body: '{"error":{"retry_after_seconds":60}}',
+        ),
+        600,
+      );
+      expect(
+        TavilyKeylessSearch.parseRetryAfterSeconds(
+          headerValue: null,
+          body: '{"error":{"code":"ip_rate_limit_exceeded","retry_after_seconds":60}}',
+        ),
+        60,
+      );
+      expect(
+        TavilyKeylessSearch.parseRetryAfterSeconds(headerValue: 'bad', body: 'nope'),
+        isNull,
+      );
+    });
+
+    test('formats wait durations and rate-limited message honestly', () {
+      expect(TavilyKeylessSearch.formatWaitDuration(45), 'about 45 seconds');
+      expect(TavilyKeylessSearch.formatWaitDuration(60), 'about 1 minute');
+      expect(TavilyKeylessSearch.formatWaitDuration(150), 'about 3 minutes');
+      expect(TavilyKeylessSearch.formatWaitDuration(600), 'about 10 minutes');
+      expect(
+        TavilyKeylessSearch.rateLimitedMessage(600),
+        'Free source search is temporarily rate-limited. Try again in about 10 minutes, or paste a product page link directly. No watch was started.',
+      );
+      expect(
+        TavilyKeylessSearch.rateLimitedMessage(null),
+        'Free source search is temporarily rate-limited. Try later, or paste a product page link directly. No watch was started.',
+      );
+    });
+  });
 }
